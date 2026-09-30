@@ -1091,15 +1091,19 @@ function startAnonChat() {
     toast('ה-CLI המותקן לא תומך בהרצה בלי שמירת סשן — צ׳אט אנונימי לא יכול לרוץ כאן', true);
     return;
   }
-  if (busy && streamOwnerId === activeId) {
-    if (!confirm('יש תשובה פעילה בשיחה הזו.\nלעצור אותה ולפתוח צ׳אט אנונימי?')) return;
-    interruptTurn(); abandonTurn();
-  } else if (busy) { interruptTurn(); abandonTurn(); }
+  // תור רץ בשיחה הרגילה ממשיך ברקע — אין סיכון הרסני בפתיחת אנונימי
+  // (יציאה *מאנונימי* עדיין עוברת ב-leaveAnon עם אישור מחיקה).
   stashDraft();
   closeDrawer();
   const open = anonConv();
   if (open) { switchConv(open.id); }
   else {
+    if (busy && streamOwnerId) {
+      const owner = convById(streamOwnerId);
+      const name = owner && owner.title ? clamp(owner.title, 40) : 'שיחה אחרת';
+      const n = msgQueue.length;
+      toast(n ? `עדיין רץ ב«${name}» · ${n} בתור` : `עדיין רץ ב«${name}»`);
+    }
     newAnonConv();
     renderConversation();
     renderConvList();
@@ -4828,25 +4832,34 @@ $('syncBtn').onclick = () => manualCheck($('syncBtn'));
 $('resyncBtn').onclick = () => manualCheck($('resyncBtn'));
 $('newDuet').onclick = () => {
   if (!leaveAnon(null)) return;
-  if (busy && streamOwnerId === activeId) {
-    if (!confirm('יש תשובה פעילה בשיחה הזו.\nלעצור אותה ולפתוח דואט?')) return;
-    interruptTurn(); abandonTurn();
-  } else if (busy) { interruptTurn(); abandonTurn(); }
+  // כמו שיחה חדשה: התור הישן ממשיך ברקע; לא עוצרים ולא שואלים
+  if (busy && streamOwnerId) {
+    const owner = convById(streamOwnerId);
+    const name = owner && owner.title ? clamp(owner.title, 40) : 'שיחה אחרת';
+    const n = msgQueue.length;
+    toast(n ? `עדיין רץ ב«${name}» · ${n} בתור` : `עדיין רץ ב«${name}»`);
+  }
   stashDraft();
   closeDrawer();
   newDuetConv();
 };
 function startNewChat() {
   if (!leaveAnon(null)) return;       // לפני כל שאר הפעולות: ביטול חייב להשאיר הכול כשהיה
-  if (busy && streamOwnerId === activeId) {
-    if (!confirm('יש תשובה פעילה בשיחה הזו.\nלעצור אותה ולפתוח שיחה חדשה?')) return;
-    interruptTurn(); abandonTurn();
-  } else if (busy) { interruptTurn(); abandonTurn(); }
-  stashDraft();
+  // תור רץ בשיחה הנוכחית אינו סיכון: השיחה נשארת ברשימה והזרם ממשיך שם
+  // (כמו switchConv). אין מה לאשר ואין מה לעצור — רק עוברים לשיחה חדשה.
   closeDrawer();   // אם נלחץ מתוך המגירה — היעד הוא תיבת הכתיבה, לא הרשימה
-  const empty = store.convs.find(c => c.loaded && !isDuet(c) && !c.anon && c.messages.length === 0 && !(c.draft || '').trim());
-  if (empty) { switchConv(empty.id); }
-  else { newConv(); restoreDraft(); syncConvCwd(); renderConversation(); renderConvList(); }
+  let target = store.convs.find(c => c.loaded && !isDuet(c) && !c.anon && c.messages.length === 0 && !(c.draft || '').trim());
+  if (!target) {
+    // נוצרים כאן בלי להפעיל — switchConv מסנכרן תור/דואט/מכסה ונותן משוב
+    target = {
+      id: uid(), title: 'שיחה חדשה', sessionId: null, messages: [], cost: 0, ctx: null,
+      cwd: (store.settings.cwd || ''), draft: '', createdAt: Date.now(), updatedAt: Date.now(),
+      loaded: true, rev: 0,
+    };
+    store.convs.unshift(target);
+    markDirty(target); markSettings();
+  }
+  switchConv(target.id);   // stashDraft + toast אם תור ממשיך ברקע + ציור
   // focus מיידי בטלפון פותח מקלדת בזמן שהמגירה עוד מחליקה; ממתינים לסיום
   if (drawerMode()) setTimeout(() => $('input').focus(), 260);
   else $('input').focus();
@@ -6435,7 +6448,7 @@ function runLaunchShortcut() {
   const go = new URLSearchParams(location.search).get('go');
   if (!go) return;
   history.replaceState(null, '', location.pathname);
-  // אותו מסלול כמו הכפתורים — כולל אישור לפני עצירת תור ו־leaveAnon
+  // אותו מסלול כמו הכפתורים — כולל leaveAnon (מחיקת אנונימי); תור רץ לא נעצר
   if (go === 'new') startNewChat();
   else if (go === 'duet') $('newDuet').click();
 }
@@ -7810,11 +7823,7 @@ function resumeSession(s) {
   const existing = store.convs.find(c => c.sessionId === s.id);
   if (!leaveAnon(existing ? existing.id : null)) return;
   if (existing) { switchConv(existing.id); closeModal(); return; }
-  if (busy && streamOwnerId === activeId) {
-    if (!confirm('יש תשובה פעילה בשיחה הזו.\nלעצור אותה ולהמשיך סשן מהדיסק?')) return;
-    interruptTurn(); abandonTurn();
-  } else if (busy) { interruptTurn(); abandonTurn(); }
-  stashDraft();
+  // תור רץ נשאר בשיחה הקודמת — switchConv כבר מודיע אם הוא ממשיך ברקע
   const c = {
     id: uid(), title: makeChatTitle(s.title || '', 40), sessionId: s.id, sessionAgent: s.agent || 'claude',
     messages: [], cost: 0, ctx: null,
