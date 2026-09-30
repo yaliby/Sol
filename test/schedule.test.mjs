@@ -10,8 +10,9 @@ const require = createRequire(import.meta.url);
 const {
   MAX_SCHEDULES, MIN_LEAD_MS, MAX_LEAD_MS,
   MAX_HISTORY_GLOBAL, MAX_HISTORY_PER_CONV,
-  KIND_LIMIT_RESUME, LIMIT_RESUME_ID, isLimitResume, promptOnly,
+  KIND_LIMIT_RESUME, LIMIT_RESUME_ID, LIMIT_RESUME_LABEL, isLimitResume, promptOnly,
   validateSchedule, buildItem, buildLimitResumeItem, applyScheduleUpdate,
+  limitResumeCustomText, resumePromptForLimit,
   scheduleView, persistShape, dueItems,
   buildHistoryEntry, appendHistory, historyView,
 } = require('../lib/schedule.js');
@@ -76,6 +77,18 @@ t.section('limit_resume כתזמון');
   const view = scheduleView([built.item]);
   t.eq('השידור נושא kind', view[0].kind, KIND_LIMIT_RESUME);
   t.ok('עם resetsAt', view[0].resetsAt === now + 90_000);
+  t.eq('טקסט השגיאה לא נהיה הפרומפט', built.item.msg.text, LIMIT_RESUME_LABEL);
+  t.eq('limitText שומר את השגיאה', built.item.msg.limitText, 'usage limit');
+
+  const customBuilt = buildLimitResumeItem({
+    at: now + 1000, resetsAt: now, prompt: 'המשך משלי',
+    model: 'opus', effort: 'high', permissionMode: 'god', text: 'usage limit',
+  });
+  t.eq('פרומפט מותאם נשמר', customBuilt.item.msg.text, 'המשך משלי');
+  t.eq('מודל על המשך-מכסה', customBuilt.item.msg.model, 'opus');
+  t.eq('מאמץ על המשך-מכסה', customBuilt.item.msg.effort, 'high');
+  t.eq('הרשאות על המשך-מכסה', customBuilt.item.msg.permissionMode, 'god');
+  t.eq('השגיאה נשארת ב-limitText', customBuilt.item.msg.limitText, 'usage limit');
 
   const persisted = persistShape([built.item]);
   t.eq('נשמר עם kind', persisted[0].kind, KIND_LIMIT_RESUME);
@@ -121,13 +134,52 @@ t.section('עדכון תזמון ממתין');
   t.eq('עדכון חלקי — מודל נשמר', partial.item.msg.model, 'sonnet');
 
   const lr = buildLimitResumeItem({ at: now + 120_000, resetsAt: now + 90_000 });
-  const lrBad = applyScheduleUpdate(lr.item, { text: 'הערה' }, now);
-  t.eq('limit_resume בלי at נדחה', lrBad.ok, false);
+  const lrEmpty = applyScheduleUpdate(lr.item, {}, now);
+  t.eq('limit_resume בלי שדות נדחה', lrEmpty.ok, false);
   const lrOk = applyScheduleUpdate(lr.item, { at: now + 600_000 }, now);
   t.eq('limit_resume מעדכן שעה', lrOk.ok, true);
   t.eq('שעת LR חדשה', lrOk.item.at, now + 600_000);
   t.eq('resetsAt מסונכרן', lrOk.item.msg.resetsAt, now + 600_000);
-  t.eq('טקסט LR לא משתנה מעדכון', lrOk.item.msg.text, lr.item.msg.text);
+  t.eq('טקסט LR לא משתנה מעדכון שעה', lrOk.item.msg.text, lr.item.msg.text);
+
+  const lrFull = applyScheduleUpdate(lr.item, {
+    text: '  המשך משלי  ', at: now + 600_000,
+    model: 'opus', effort: 'high', permissionMode: 'god',
+  }, now);
+  t.eq('עדכון LR עם טקסט ומודל', lrFull.ok, true);
+  t.eq('טקסט מותאם', lrFull.item.msg.text, 'המשך משלי');
+  t.eq('מודל LR', lrFull.item.msg.model, 'opus');
+  t.eq('מאמץ LR', lrFull.item.msg.effort, 'high');
+  t.eq('הרשאות LR', lrFull.item.msg.permissionMode, 'god');
+  t.eq('produced נשמר', lrFull.item.msg.produced, lr.item.msg.produced);
+
+  const lrTextOnly = applyScheduleUpdate(lr.item, { text: 'הערה' }, now);
+  t.eq('טקסט בלי שעה עובר', lrTextOnly.ok, true);
+  t.eq('השעה נשמרת', lrTextOnly.item.at, lr.item.at);
+
+  const cleared = applyScheduleUpdate(lrFull.item, { text: '   ' }, now);
+  t.eq('טקסט ריק חוזר לתווית', cleared.item.msg.text, LIMIT_RESUME_LABEL);
+  t.eq('ניקוי אינו דריסה', limitResumeCustomText(cleared.item.msg), '');
+  t.eq('מודל נשאר אחרי ניקוי טקסט', cleared.item.msg.model, 'opus');
+}
+
+t.section('פרומפט המשך מול הופק / לא הופק');
+{
+  const orig = 'בנה את הדף';
+  const produced = resumePromptForLimit({ produced: true }, { text: LIMIT_RESUME_LABEL }, orig);
+  t.ok('הופק — תבנית ההמשך', produced.startsWith('מכסת הסשן התחדשה'));
+  t.ok('הופק — המשימה המקורית מצורפת', produced.includes(orig));
+  const notProduced = resumePromptForLimit({ produced: false }, { text: LIMIT_RESUME_LABEL }, orig);
+  t.eq('לא הופק — המשימה המקורית לבדה', notProduced, orig);
+  const bare = resumePromptForLimit({ produced: false }, {}, '');
+  t.eq('לא הופק בלי מקור — נפילה', bare, 'המשך מהנקודה שבה נעצרת.');
+  const custom = resumePromptForLimit(
+    { produced: false }, { text: 'המשך משלי בלי לחזור' }, orig);
+  t.eq('דריסה מחליפה את לא-הופק', custom, 'המשך משלי בלי לחזור');
+  const customProduced = resumePromptForLimit(
+    { produced: true }, { text: 'המשך משלי' }, orig);
+  t.eq('דריסה מחליפה גם את הופק', customProduced, 'המשך משלי');
+  t.eq('התווית אינה דריסה', limitResumeCustomText({ text: LIMIT_RESUME_LABEL }), '');
 }
 
 t.section('היסטוריית תזמונים');
@@ -190,7 +242,12 @@ t.section('השרת משגר ומשמר');
   t.ok('limit-detect במקום LIMIT_RE מקומי', /require\('\.\/lib\/limit-detect'\)/.test(srv));
   t.ok('rate_limit rejected → signalFromRateLimit', /signalFromRateLimit\(evt\.rate_limit_info\)/.test(srv));
   t.ok('onCliResult לפי limitSignal', /s\.limitSignal \|\| signalFromText/.test(srv));
-  t.ok('fireSchedule מטפל ב-limit_resume', /isLimitResume\(item\)/.test(srv) && /resumeAfterLimit\(s, false\)/.test(srv));
+  t.ok('fireSchedule מטפל ב-limit_resume', /isLimitResume\(item\)/.test(srv) && /resumeAfterLimit\(s, false/.test(srv));
+  t.ok('fire מעביר את הפריט ל-resume', /resumeAfterLimit\(s, false, \{ skipHistory: true, item \}\)/.test(srv));
+  t.ok('resume משתמש בטקסט מותאם', /resumePromptForLimit\(lim, schedMsg, base\.text\)/.test(srv));
+  t.ok('resume ממזג מודל מאמץ והרשאות', /schedMsg\.model/.test(srv) && /schedMsg\.effort/.test(srv) && /schedMsg\.permissionMode/.test(srv));
+  t.ok('עדכון מקבל שדות limit_resume', /גם limit_resume: text \/ model \/ effort \/ permissionMode/.test(srv));
+  t.ok('upsert שומר דריסת פרומפט', /prompt: limitResumeCustomText\(prevMsg\)/.test(srv));
   t.ok('API רשימה מרכזית', /app\.get\('\/api\/schedules'/.test(srv));
   t.ok('API ביטול', /app\.post\('\/api\/schedules\/cancel'/.test(srv));
   t.ok('API עדכון', /app\.post\('\/api\/schedules\/update'/.test(srv));
@@ -229,6 +286,9 @@ t.section('הממשק');
   t.ok('כפתור עריכה בממתינות', /sch-edit/.test(app) && /openScheduleEdit\(/.test(app));
   t.ok('שמירה דרך API עדכון', /\/api\/schedules\/update/.test(app));
   t.ok('עריכת limit_resume לשעה', /שעת המשך/.test(app) || /עריכת המשך/.test(app));
+  t.ok('עריכת limit_resume כוללת פרומפט', /schedEditText/.test(app) && /פרומפט המשך/.test(app));
+  t.ok('עריכת limit_resume שולחת מודל ומאמץ', /schedEditModel/.test(app) && /schedEditEffort/.test(app) && /schedEditPerm/.test(app));
+  t.ok('שמירת LR שולחת permissionMode', /permissionMode: perm\.value/.test(app));
 }
 
 import { findBrowser, launch, newPage, startServer, freePort } from './browser.mjs';

@@ -44,6 +44,7 @@ const {
   MAX_SCHEDULES, buildItem: buildScheduleItem, buildLimitResumeItem,
   applyScheduleUpdate, scheduleView, persistShape: persistSchedules,
   KIND_LIMIT_RESUME, LIMIT_RESUME_ID, isLimitResume, promptOnly,
+  limitResumeCustomText, resumePromptForLimit,
   buildHistoryEntry, appendHistory, historyView, persistHistory,
 } = require('./lib/schedule');
 const {
@@ -3630,7 +3631,7 @@ function fireSchedule(s, id) {
     let outcome = 'error';
     if (s.limit) {
       // skipHistory: כבר ספלסנו את הפריט — רושמים היסטוריה כאן
-      const ok = resumeAfterLimit(s, false, { skipHistory: true });
+      const ok = resumeAfterLimit(s, false, { skipHistory: true, item });
       outcome = ok ? 'ok' : 'error';
     }
     recordScheduleFire(s, item, outcome);
@@ -3816,8 +3817,16 @@ function upsertLimitResumeSchedule(s, lim) {
   // בלי שעת איפוס ידועה — חמש שעות קדימה (חלון סשן טיפוסי), לא "מיידי"
   const base = resetsAt > 0 ? resetsAt : (Date.now() + 5 * 3600 * 1000);
   const at = base + RESUME_GRACE_MS;
+  const prev = (s.schedules || []).find(isLimitResume);
+  const prevMsg = (prev && prev.msg) || {};
+  const turn = s.lastTurn || {};
   const built = buildLimitResumeItem({
     at, resetsAt: base, produced: lim.produced, text: lim.text,
+    // דריסת משתמש שורדת בנייה מחדש; מודל/מאמץ/הרשאות מהפריט או מהתור שנעצר
+    prompt: limitResumeCustomText(prevMsg),
+    model: prevMsg.model || turn.model || '',
+    effort: prevMsg.effort || turn.effort || '',
+    permissionMode: prevMsg.permissionMode || turn.permissionMode || '',
   }, { id: LIMIT_RESUME_ID });
   if (!built.ok) return false;
   if (!s.schedules) s.schedules = [];
@@ -4033,21 +4042,30 @@ async function onLimitHit(s, signalOrText, produced) {
 function resumeAfterLimit(s, manual, opts = {}) {
   const lim = s.limit;
   if (!lim) return false;
-  const existing = (s.schedules || []).find(isLimitResume) || null;
+  // fireSchedule כבר סילק את הפריט — opts.item נושא את הדריסה
+  const existing = (opts && opts.item) || (s.schedules || []).find(isLimitResume) || null;
+  const schedMsg = (existing && existing.msg) || {};
   const base = s.lastTurn || {};
   s.limit = null;
   removeLimitResumeSchedule(s);
   saveResumeState();
   broadcastLimit(s);
 
-  const original = String(base.text || '').slice(0, 800);
-  const text = lim.produced === false
-    ? original || 'המשך מהנקודה שבה נעצרת.'
-    : 'מכסת הסשן התחדשה. המשך בדיוק מהנקודה שבה נעצרת והשלם את המשימה, בלי לחזור על עבודה שכבר ביצעת.'
-      + (original ? `\n\nהמשימה המקורית הייתה:\n${original}` : '');
+  // טקסט מותאם על הפריט מחליף את מחרוזות ברירת המחדל (הופק / לא הופק)
+  const text = resumePromptForLimit(lim, schedMsg, base.text);
+  const turn = {
+    ...base,
+    text,
+    images: [],
+    atts: [],
+    resumeSessionId: s.cliSessionId || base.resumeSessionId,
+  };
+  if (schedMsg.model) turn.model = schedMsg.model;
+  if (schedMsg.effort) turn.effort = schedMsg.effort;
+  if (schedMsg.permissionMode) turn.permissionMode = schedMsg.permissionMode;
 
   emit(s, { kind: 'limit_resumed', manual: !!manual });
-  const ok = runTurn(s, { ...base, text, images: [], atts: [], resumeSessionId: s.cliSessionId || base.resumeSessionId }, null);
+  const ok = runTurn(s, turn, null);
   if (!ok) emit(s, { kind: 'error', text: 'ההמשך האוטומטי נכשל — נסה לשלוח שוב' });
   // היסטוריה: fireSchedule כבר רשם כשספלס; כאן רושמים run-now / limitTick
   if (!opts.skipHistory) {
@@ -4155,11 +4173,15 @@ function loadResumeState() {
     if (s.limit && !s.schedules.some(isLimitResume)) {
       const resetsAt = Number(s.limit.resetsAt) > 0 ? Number(s.limit.resetsAt) : (now + 5 * 3600 * 1000);
       s.limit.resetsAt = resetsAt;
+      const turn = s.lastTurn || {};
       const built = buildLimitResumeItem({
         at: resetsAt + RESUME_GRACE_MS,
         resetsAt,
         produced: s.limit.produced,
         text: s.limit.text,
+        model: turn.model || '',
+        effort: turn.effort || '',
+        permissionMode: turn.permissionMode || '',
       }, { id: LIMIT_RESUME_ID });
       if (built.ok) s.schedules.push(built.item);
     }
@@ -4203,7 +4225,10 @@ function listAllSchedules() {
         kind: KIND_LIMIT_RESUME,
         at,
         text: 'המשך אחרי חידוש מכסת הסשן',
-        model: '', permissionMode: '', effort: '', by: null,
+        model: (s.lastTurn && s.lastTurn.model) || '',
+        permissionMode: (s.lastTurn && s.lastTurn.permissionMode) || '',
+        effort: (s.lastTurn && s.lastTurn.effort) || '',
+        by: null,
         resetsAt: s.limit.resetsAt,
         convId: s.id, title,
         status: at <= now ? 'due' : 'armed',
@@ -4266,6 +4291,7 @@ app.post('/api/schedules/update', express.json({ limit: '64kb' }), (req, res) =>
   const s = sessions.get(convId);
   if (!s) return res.status(404).json({ ok: false, error: 'אין תזמון פעיל לשיחה הזו' });
   const patch = {};
+  // גם limit_resume: text / model / effort / permissionMode (לא רק at)
   if (body.text != null) patch.text = body.text;
   if (body.at != null) patch.at = body.at;
   if (body.model != null) patch.model = body.model;

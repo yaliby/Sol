@@ -7521,8 +7521,7 @@ function paintSchedulesList(wrap, data) {
       const info = el('div', 'sch-info');
       info.appendChild(el('div', 'sch-when', fmtSchedAt(row.at) || '—'));
       info.appendChild(el('div', 'sch-title', row.title || 'שיחה'));
-      info.appendChild(el('div', 'sch-text',
-        isLr ? 'המשך אוטומטי אחרי חידוש מכסת הסשן' : (row.text || 'פרומפט')));
+      info.appendChild(el('div', 'sch-text', schRowText(row)));
       info.appendChild(el('div', 'sch-meta', schStatusLabel(row)));
       const actions = el('div', 'sch-actions');
       const goConv = el('button', null, 'לשיחה');
@@ -7535,7 +7534,7 @@ function paintSchedulesList(wrap, data) {
       actions.appendChild(goConv);
       const edit = el('button', 'sch-edit', 'ערוך');
       edit.type = 'button';
-      edit.title = isLr ? 'שנה שעת המשך' : 'ערוך טקסט ושעה';
+      edit.title = isLr ? 'ערוך שעה, פרומפט, מודל והרשאות' : 'ערוך טקסט ושעה';
       edit.onclick = () => openScheduleEdit(row, wrap);
       actions.appendChild(edit);
       const run = el('button', 'sch-go', isLr ? 'המשך עכשיו' : 'הרץ עכשיו');
@@ -7608,8 +7607,7 @@ function paintSchedulesList(wrap, data) {
       info.appendChild(el('div', 'sch-when',
         (fmtSchedAt(row.firedAt || row.at) || '—') + ' · רצה'));
       info.appendChild(el('div', 'sch-title', row.title || 'שיחה'));
-      info.appendChild(el('div', 'sch-text',
-        isLr ? 'המשך אוטומטי אחרי חידוש מכסת הסשן' : (row.text || 'פרומפט')));
+      info.appendChild(el('div', 'sch-text', schRowText(row)));
       info.appendChild(el('div', 'sch-meta', schOutcomeLabel(row.outcome)));
       const actions = el('div', 'sch-actions');
       const goConv = el('button', null, 'לשיחה');
@@ -7627,7 +7625,14 @@ function paintSchedulesList(wrap, data) {
   }
   wrap.appendChild(histSec);
 }
-/** עריכת תזמון ממתין — פרומפט: טקסט+שעה(+מודל/הרשאות אם קיימים); limit_resume: שעה בלבד. */
+const LIMIT_RESUME_LABEL = 'המשך אחרי חידוש מכסת הסשן';
+function schRowText(row) {
+  if (!row || row.kind !== 'limit_resume') return (row && row.text) || 'פרומפט';
+  const t = row.text || '';
+  if (t && t !== LIMIT_RESUME_LABEL) return t;
+  return 'המשך אוטומטי אחרי חידוש מכסת הסשן';
+}
+/** עריכת תזמון ממתין — פרומפט ו-limit_resume: טקסט, שעה, מודל, מאמץ, הרשאות. */
 function openScheduleEdit(row, listWrap) {
   if (!row || !row.convId || !row.id) return;
   const isLr = row.kind === 'limit_resume';
@@ -7636,18 +7641,19 @@ function openScheduleEdit(row, listWrap) {
   const wrap = el('div', 'sched-form');
   wrap.appendChild(el('div', 'modal-note',
     isLr
-      ? 'משנים את שעת ההמשך האוטומטי אחרי חידוש המכסה.'
+      ? 'שעת ההמשך, הפרומפט, המודל, המאמץ וההרשאות. פרומפט ריק משאיר את ברירת המחדל: אם כבר הופק פלט — ממשיכים בלי לחזור על עבודה; אם לא הופק — נשלחת שוב המשימה המקורית. טקסט כאן מחליף את שני המסלולים.'
       : 'עריכת משימה ממתינה — הטקסט והשעה נשמרים מחדש על אותו תזמון.'));
 
-  let text = null;
-  if (!isLr) {
-    text = el('textarea');
-    text.id = 'schedEditText';
-    text.rows = 4;
-    text.placeholder = 'מה לשלוח באותו סשן…';
-    text.value = row.text || '';
-    wrap.appendChild(text);
-  }
+  const text = el('textarea');
+  text.id = 'schedEditText';
+  text.rows = 4;
+  text.placeholder = isLr
+    ? 'פרומפט המשך (ריק = לפי הופק / לא הופק)…'
+    : 'מה לשלוח באותו סשן…';
+  text.value = isLr
+    ? ((row.text && row.text !== LIMIT_RESUME_LABEL) ? row.text : '')
+    : (row.text || '');
+  wrap.appendChild(text);
 
   const whenRow = el('div', 'sched-when');
   const dateField = el('label', 'sched-field');
@@ -7665,36 +7671,36 @@ function openScheduleEdit(row, listWrap) {
   whenRow.appendChild(dateField); whenRow.appendChild(timeField);
   wrap.appendChild(whenRow);
 
-  let model = null, perm = null, effort = null;
-  if (!isLr) {
-    const pills = el('div', 'sched-pills pill-row');
-    const permWrap = el('div', 'pill-wrap');
-    perm = document.createElement('select');
-    perm.id = 'schedEditPerm'; perm.className = 'pill'; perm.title = 'מצב הרשאות';
-    permWrap.appendChild(perm);
-    const modelWrap = el('div', 'pill-wrap');
-    model = document.createElement('select');
-    model.id = 'schedEditModel'; model.className = 'pill'; model.title = 'מודל';
-    model.appendChild(opt('', 'מודל ברירת מחדל'));
-    fillModelOptions(model);
-    keepValue(model, row.model || '', '');
-    modelWrap.appendChild(model);
-    const effortWrap = el('div', 'pill-wrap');
-    effort = document.createElement('select');
-    effort.id = 'schedEditEffort'; effort.className = 'pill'; effort.title = 'מאמץ חשיבה';
-    effortWrap.appendChild(effort);
-    pills.appendChild(permWrap); pills.appendChild(modelWrap); pills.appendChild(effortWrap);
-    wrap.appendChild(pills);
-    const syncPills = () => {
-      fillSchedPerms(perm, model.value, perm.value || row.permissionMode || permValue());
-      fillSchedEfforts(effort, model.value, effort.value || row.effort || '');
-    };
-    model.addEventListener('change', syncPills);
-    perm.addEventListener('change', () => perm.classList.toggle('god-on', perm.value === 'god'));
-    fillSchedPerms(perm, model.value, row.permissionMode || permValue());
-    fillSchedEfforts(effort, model.value, row.effort || '');
-    attachModelSearch(model);
-  }
+  const pills = el('div', 'sched-pills pill-row');
+  const permWrap = el('div', 'pill-wrap');
+  const perm = document.createElement('select');
+  perm.id = 'schedEditPerm'; perm.className = 'pill'; perm.title = 'מצב הרשאות';
+  permWrap.appendChild(perm);
+  const modelWrap = el('div', 'pill-wrap');
+  const model = document.createElement('select');
+  model.id = 'schedEditModel'; model.className = 'pill'; model.title = 'מודל';
+  model.appendChild(opt('', 'מודל ברירת מחדל'));
+  fillModelOptions(model);
+  const modelInit = row.model || (($('model') && $('model').value) || '');
+  keepValue(model, modelInit, '');
+  modelWrap.appendChild(model);
+  const effortWrap = el('div', 'pill-wrap');
+  const effort = document.createElement('select');
+  effort.id = 'schedEditEffort'; effort.className = 'pill'; effort.title = 'מאמץ חשיבה';
+  effortWrap.appendChild(effort);
+  pills.appendChild(permWrap); pills.appendChild(modelWrap); pills.appendChild(effortWrap);
+  wrap.appendChild(pills);
+  const permInit = row.permissionMode || permValue();
+  const effortInit = row.effort || (($('effort') && $('effort').value) || '');
+  const syncPills = () => {
+    fillSchedPerms(perm, model.value, perm.value || permInit);
+    fillSchedEfforts(effort, model.value, effort.value || effortInit);
+  };
+  model.addEventListener('change', syncPills);
+  perm.addEventListener('change', () => perm.classList.toggle('god-on', perm.value === 'god'));
+  fillSchedPerms(perm, model.value, permInit);
+  fillSchedEfforts(effort, model.value, effortInit);
+  attachModelSearch(model);
 
   const go = el('button', 'sched-go', 'שמור');
   go.type = 'button';
@@ -7719,16 +7725,16 @@ function openScheduleEdit(row, listWrap) {
     if (!date.value || !time.value) { toast('בחרו תאריך ושעה'); return; }
     const at = new Date(date.value + 'T' + time.value).getTime();
     if (!Number.isFinite(at)) { toast('שעה לא תקינה', true); return; }
-    const body = { convId: row.convId, id: row.id, at };
-    if (!isLr) {
-      const prompt = (text.value || '').trim();
-      if (!prompt) { toast('כתוב פרומפט לתזמון'); text.focus(); return; }
-      body.text = prompt;
-      body.model = model.value;
-      body.effort = effort.value;
-      body.permissionMode = perm.value;
-      if (row.cwd != null) body.cwd = row.cwd;
-    }
+    const prompt = (text.value || '').trim();
+    if (!isLr && !prompt) { toast('כתוב פרומפט לתזמון'); text.focus(); return; }
+    const body = {
+      convId: row.convId, id: row.id, at,
+      text: prompt,
+      model: model.value,
+      effort: effort.value,
+      permissionMode: perm.value,
+    };
+    if (!isLr && row.cwd != null) body.cwd = row.cwd;
     go.disabled = true;
     try {
       const r = await fetch('/api/schedules/update', {
@@ -7744,7 +7750,7 @@ function openScheduleEdit(row, listWrap) {
   };
 
   openModal(isLr ? 'עריכת המשך־מכסה' : 'עריכת תזמון', wrap);
-  setTimeout(() => { try { (text || date).focus(); } catch {} }, 0);
+  setTimeout(() => { try { text.focus(); } catch {} }, 0);
 }
 async function openAllSchedules() {
   closeDrawer();
