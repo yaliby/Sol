@@ -166,10 +166,12 @@ t.section('שבב התרעות — aria-label');
   t.ok('renderNotifyChip כותב aria-label', /aria-label/.test(snip));
 }
 
-t.section('כותרת שיחה — clamp בשם מחדש');
+t.section('כותרת שיחה — clamp בשם מחדש + auto-title קצר');
 {
   const snip = slice('function startRename(', 'function renderConvList(');
   t.ok('rename גוזר עם clamp', /clamp\s*\(\s*v\s*,\s*80\s*\)/.test(snip));
+  t.ok('auto-title דרך makeChatTitle', /conv\.title = makeChatTitle\(text/.test(app));
+  t.ok('makeChatTitle מוגדר', /function makeChatTitle\(/.test(app));
 }
 
 t.section('Escape סוגר overlays');

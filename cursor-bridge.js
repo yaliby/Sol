@@ -1,3 +1,4 @@
+const { makeChatTitle } = require('./lib/chat-title');
 /* ==========================================================================
    גשר ל-cursor-agent
    --------------------------------------------------------------------------
@@ -1067,7 +1068,7 @@ function listSessions(cwd) {
       const db = path.join(dir, 'store.db');
       out.push({
         id,
-        title: (titleFromStore(db) || 'שיחת Cursor').slice(0, 80),
+        title: (() => { const raw = titleFromStore(db); return raw ? makeChatTitle(raw, 40) : 'שיחת Cursor'; })(),
         turns: countTurns(db), mtime, agent: 'cursor',
       });
     }

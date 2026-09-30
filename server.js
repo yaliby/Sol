@@ -38,6 +38,7 @@ const {
   isGodMode, withGod, parsePermissionModes, claudeCliPerm,
 } = require('./lib/perm-mode');
 const { inspectBash } = require('./lib/bash-guard');
+const { makeChatTitle } = require('./lib/chat-title');
 const { resetReplaySince } = require('./lib/subscribe-replay');
 const {
   MAX_SCHEDULES, buildItem: buildScheduleItem, buildLimitResumeItem,
@@ -878,7 +879,7 @@ app.get('/api/sessions', (req, res) => {
         if (title && turns > 30) break;
       }
     } catch {}
-    sessions.push({ id: sid, title: (title || 'שיחה ללא כותרת').slice(0, 80), turns, mtime: st.mtimeMs });
+    sessions.push({ id: sid, title: title ? makeChatTitle(title, 40) : 'שיחה ללא כותרת', turns, mtime: st.mtimeMs });
   }
   sessions.sort((a, b) => b.mtime - a.mtime);
   res.json({ sessions: sessions.slice(0, 40) });

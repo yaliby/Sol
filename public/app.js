@@ -9,6 +9,59 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const clamp = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : (s || ''));
+
+/* כותרת שיחה קצרה — מקור האמת ב־lib/chat-title.js (לשמור מסונכרן). */
+const TITLE_MAX = 32;
+const TITLE_FALLBACK = 'תמונה מצורפת';
+const TITLE_LEAD_RE = new RegExp(
+  '^(?:' +
+    'תשמע(?:\\s+לי)?|תראה|תקשיב|שים\\s*לב(?:\\s+היטב)?|' +
+    'היי|הי|שלום(?:\\s+שלום)?(?:\\s+אחי(?:\\s+היקר)?)?|אהלן|יו|' +
+    'צדיק|אחי|רגע|בבקשה|בבקשה\\s+ממך|בו(?:\\s+רגע)?|בואו|' +
+    'אני\\s+רוצה(?:\\s+רגע)?|אני\\s+מבקש(?:\\s+ממך)?|' +
+    'תוכל(?:\\s+בבקשה)?|אפשר(?:\\s+בבקשה)?|' +
+    'hey|hi|hello|yo|please|can\\s+you|could\\s+you' +
+  ')\\s*[,.:;!?\\u2013\\u2014…]*\\s+',
+  'i'
+);
+function clampWords(s, n) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  if (t.length <= n) return t;
+  let cut = t.slice(0, n);
+  const minKeep = Math.max(8, Math.floor(n * 0.55));
+  let sp = -1;
+  for (let i = cut.length - 1; i >= minKeep; i--) {
+    const ch = cut[i];
+    if (ch === ' ' || ch === '/' || ch === '-' || ch === '\u2013' || ch === '\u2014' ||
+        ch === ',' || ch === '\u060C') { sp = i; break; }
+  }
+  if (sp >= minKeep) cut = cut.slice(0, sp);
+  cut = cut.replace(/[\s,.:;!?/\u2013\u2014\u060C]+$/u, '').replace(/-+$/u, '').trim();
+  return (cut || t.slice(0, n).trim()) + '…';
+}
+function makeChatTitle(raw, max = TITLE_MAX) {
+  const limit = Math.max(12, Math.min(80, Number(max) || TITLE_MAX));
+  let s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!s) return TITLE_FALLBACK;
+  const nl = s.indexOf('\n');
+  if (nl >= 0) s = s.slice(0, nl).trim() || s;
+  for (let i = 0; i < 5; i++) {
+    const next = s.replace(TITLE_LEAD_RE, '').trim();
+    if (!next || next === s) break;
+    s = next;
+  }
+  const sent = s.match(/^[\s\S]{1,48}?[.!?…؟]/);
+  if (sent && sent[0].length <= limit + 4) {
+    const clean = sent[0].replace(/[.!?…؟]+$/u, '').trim();
+    if (clean.length >= 4) s = clean;
+  } else {
+    const clause = s.match(/^([\s\S]{8,}?)(?:\s*[,，\u060C\u2013\u2014:]\s+|\s+[\u2013\u2014]\s+)/);
+    if (clause && clause[1].length <= limit) s = clause[1].trim();
+  }
+  s = clampWords(s, limit);
+  return s || TITLE_FALLBACK;
+}
 // ארבע ספרות רק כשיש שם משהו לראות: ‎$0.0000‎ בשיחה חדשה נקרא כמו תקלה בפורמט
 const fmtCost = (c) => { const n = Number(c) || 0; return '$' + n.toFixed(n > 0 && n < 0.01 ? 4 : 2); };
 const fmtTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n || 0);
@@ -3040,7 +3093,7 @@ async function sendMessage(text) {
   }
   // כותרת נגזרת מההודעה הראשונה. בצ'אט אנונימי היא הייתה מציגה את תוכן השיחה
   // ברשימה הצדדית ובכותרת החלון — ולכן הכותרת שם נשארת קבועה וחסרת תוכן.
-  if (!conv.anon && conv.title === 'שיחה חדשה' && conv.messages.filter(m => m.role === 'user').length === 0) { conv.title = clamp(text || 'תמונה מצורפת', 42); }
+  if (!conv.anon && conv.title === 'שיחה חדשה' && conv.messages.filter(m => m.role === 'user').length === 0) { conv.title = makeChatTitle(text || ''); }
   conv.updatedAt = Date.now();
   conv.cwd = $('cwd').value;
   conv.draft = '';
@@ -3370,7 +3423,10 @@ function bindTitleRename(t, c, item) {
     t.title = 'צ׳אט אנונימי — הכותרת קבועה, כדי שתוכן השיחה לא יופיע ברשימה';
     return;
   }
-  t.title = isTouch() ? 'לחיצה ארוכה לשינוי שם' : 'לחיצה כפולה לשינוי שם';
+  {
+    const hint = isTouch() ? 'לחיצה ארוכה לשינוי שם' : 'לחיצה כפולה לשינוי שם';
+    t.title = (c.title && c.title.length > 18) ? (c.title + ' · ' + hint) : hint;
+  }
   t.ondblclick = (e) => { e.stopPropagation(); startRename(c, item, t); };
   let hold = 0;
   let sx = 0, sy = 0;
@@ -7619,7 +7675,7 @@ function resumeSession(s) {
   } else if (busy) { interruptTurn(); abandonTurn(); }
   stashDraft();
   const c = {
-    id: uid(), title: clamp(s.title, 42), sessionId: s.id, sessionAgent: s.agent || 'claude',
+    id: uid(), title: makeChatTitle(s.title || '', 40), sessionId: s.id, sessionAgent: s.agent || 'claude',
     messages: [], cost: 0, ctx: null,
     cwd: $('cwd').value, draft: '', createdAt: Date.now(), updatedAt: Date.now(), loaded: true,
   };
