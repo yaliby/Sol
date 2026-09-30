@@ -347,7 +347,7 @@ module.exports = function createDuet(D) {
       run.wait = w;
 
       s.turnProduced = false;
-      s.limitHint = '';
+      s.limitSignal = null;
       if (!D.writeStdin(s, { type: 'user', message: { role: 'user', content: message } })) {
         w.fail('כתיבה לתהליך נכשלה');
         return;

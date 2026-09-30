@@ -45,6 +45,10 @@ const {
   KIND_LIMIT_RESUME, LIMIT_RESUME_ID, isLimitResume, promptOnly,
   buildHistoryEntry, appendHistory, historyView, persistHistory,
 } = require('./lib/schedule');
+const {
+  parseResetFromText, signalFromRateLimit, signalFromText,
+  mergeLimitSignal, classifyFromSignal, normalizeLimitSignal,
+} = require('./lib/limit-detect');
 
 // הגדרות הספק המקומי נשמרות בדיסק, נפרדות מ-.env — כדי שאפשר יהיה לשנות
 // כתובת/טמפרטורה מהממשק בלי לערוך קובץ ולהפעיל מחדש.
@@ -2328,7 +2332,7 @@ function newSession(id) {
     turnProduced: false,  // האם התור הנוכחי הספיק להוציא פלט לפני שנעצר
     haltSent: false,      // כבר דווחה עצירה חריגה בתור הזה — לא מדווחים פעמיים
     retry: null,          // ניסיון חוזר של ה-CLI שנמצא באוויר ברגע זה
-    limitHint: '',        // שורת stderr שנראתה כמו מיצוי מכסה; נשקלת בסוף התור
+    limitSignal: null,    // אות מיצוי מכסה מובנה (rate_limit) או גיבוי טקסט; נשקל בסוף התור
     limitChecking: false, // בדיקת סיווג מול ה-API באוויר — מונע כפילות
     // ---- מכסת סשן ----
     limit: null,          // { kind, resetsAt, at, text } כשהתור נעצר בגלל מכסת הסשן
@@ -2635,7 +2639,7 @@ function destroyAnon(s) {
   s.lastRun = null;
   s.lastTurn = null;
   s.limit = null;
-  s.limitHint = '';
+  s.limitSignal = null;
   s.stdoutBuf = '';
   s.stderrBuf = '';
   s.cliSessionId = null;
@@ -2929,10 +2933,9 @@ function onCliResult(s, evt) {
   const errText = evt.is_error || (evt.subtype && evt.subtype !== 'success')
     ? [evt.result, evt.error, evt.message].filter((x) => typeof x === 'string').join(' ')
     : '';
-  // הרמז מ-stderr נחשב רק כאן, בסוף התור: ה-CLI מדפיס אזהרת rate limit גם
-  // כשהוא מתאושש ממנה לבד, והריגת תהליך בריא באמצע עבודה על סמך שורת
-  // stderr הייתה גרועה בהרבה מהבעיה שהיא פותרת.
-  const hit = (errText && LIMIT_RE.test(errText)) ? errText : (s.limitHint || '');
+  // אות מובנה (rate_limit rejected) גובר; LIMIT_RE על טקסט הוא גיבוי בלבד.
+  // נשקל רק בסוף התור: אזהרת rate limit באמצע עבודה לא הורגת תהליך בריא.
+  const hit = s.limitSignal || signalFromText(errText) || null;
   const h = hit ? null : haltFromResult(evt);
   if (h) emitHalt(s, { ...h, from: 'result' });
 
@@ -3347,7 +3350,7 @@ function startChild(s, opts) {
         };
         dbg('cli.api_error', info);
         s.retry = { attempt: info.attempt, max: info.max, at: Date.now() };
-        if (LIMIT_RE.test(info.error)) s.limitHint = info.error;
+        s.limitSignal = mergeLimitSignal(s.limitSignal, signalFromText(info.error));
       }
       if (evt.type === 'system' && evt.subtype === 'api_retry') {
         dbg('cli.api_retry', { convId: s.id, evt: logFmt(evt).slice(0, 500) });
@@ -3356,12 +3359,9 @@ function startChild(s, opts) {
       // ייעצר בעוד רגע, וגם למה הוא נעצר בדיעבד.
       if (evt.type === 'rate_limit_event' && evt.rate_limit_info && evt.rate_limit_info.status !== 'allowed') {
         dbg('cli.rate_limit', { convId: s.id, info: evt.rate_limit_info });
-        // rejected = המכסה נסגרה בפועל. משאירים רמז גם כשניסוח הודעת ה-API משתנה
-        // (למשל "session limit") כדי ש-onCliResult עדיין יקרא ל-onLimitHit.
-        if (evt.rate_limit_info.status === 'rejected' && !s.limitHint) {
-          const resetSec = Number(evt.rate_limit_info.resetsAt) || 0;
-          s.limitHint = 'usage limit reached' + (resetSec > 1e9 ? '|' + Math.floor(resetSec) : '');
-        }
+        // rejected = המכסה נסגרה בפועל. אות מובנה — לא תלוי בניסוח הודעת ה-API.
+        const rlSig = signalFromRateLimit(evt.rate_limit_info);
+        if (rlSig) s.limitSignal = mergeLimitSignal(s.limitSignal, rlSig);
       }
       // ההודעה הסינתטית שה-CLI מייצר כשהוא מוותר. זה הטקסט שמסביר למשתמש
       // למה התשובה נפסקה — והמקום היחיד שבו הוא קיים.
@@ -3369,9 +3369,16 @@ function startChild(s, opts) {
         const err = apiErrorText(evt);
         if (err) {
           dbg('cli.api_error_message', { convId: s.id, model: s.liveModel || '(ברירת מחדל)', text: err.slice(0, 500) });
-          // מיצוי מכסה כבר יש לו פס משלו במסך — לא מציפים אותו גם ככרטיס
-          if (LIMIT_RE.test(err)) s.limitHint = err;
-          else emitHalt(s, { reason: reasonFromText(err), detail: err, from: 'assistant' });
+          // מיצוי מכסה: טקסט כגיבוי; אם כבר יש אות מובנה מ-rate_limit — רק משלימים text.
+          const textSig = signalFromText(err);
+          if (textSig || s.limitSignal) {
+            s.limitSignal = mergeLimitSignal(
+              s.limitSignal,
+              textSig || { source: 'text', rateLimitType: null, resetsAt: 0, text: err.slice(0, 500), info: null },
+            );
+          } else {
+            emitHalt(s, { reason: reasonFromText(err), detail: err, from: 'assistant' });
+          }
         }
       }
 
@@ -3410,8 +3417,8 @@ function startChild(s, opts) {
     dbg('cli.stderr', { convId: s.id, text: text.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 1000) });
     emit(s, { kind: 'stderr', text });
     // ה-CLI מדווח על מיצוי מכסה גם כאן, ולעיתים רק כאן (נפילה לפני result).
-    // נרשם כרמז בלבד — ההחלטה נופלת בסוף התור, כשידוע אם הוא התאושש.
-    if (LIMIT_RE.test(text)) s.limitHint = text;
+    // גיבוי טקסט בלבד — ההחלטה נופלת בסוף התור, כשידוע אם הוא התאושש.
+    s.limitSignal = mergeLimitSignal(s.limitSignal, signalFromText(text));
   });
 
   child.on('exit', (code, signal) => {
@@ -3442,7 +3449,7 @@ function startChild(s, opts) {
     // תהליך שמת באמצע תור הוא עצירה לכל דבר, וזו הצורה הכי שקטה שלה: אין
     // result, אין stderr מובן, ו-SIGKILL (למשל מחסל הזיכרון של המערכת) מגיע
     // עם code=null — שהוא falsy, ולכן גם ההודעה על קוד יציאה לא נורתה.
-    if (wasRunning && !s.limitHint) {
+    if (wasRunning && !s.limitSignal) {
       const how = signal ? 'התהליך נהרג באות ' + signal : 'התהליך יצא עם קוד ' + code;
       const tail = s.stderrBuf.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(-1500);
       emitHalt(s, {
@@ -3455,7 +3462,7 @@ function startChild(s, opts) {
     setRunning(s, false);
     emit(s, { kind: 'exit', code, signal: signal || null });
     // נפילה בלי result — אם ראינו רמז למכסה, זה המקום היחיד שבו נתפוס אותה
-    if ((code || signal) && s.limitHint) onLimitHit(s, s.limitHint, s.turnProduced).catch(() => {});
+    if ((code || signal) && s.limitSignal) onLimitHit(s, s.limitSignal, s.turnProduced).catch(() => {});
   });
 
   child.on('error', (err) => {
@@ -3545,7 +3552,7 @@ function runTurn(s, msg, ws) {
   s.turnProduced = false;
   s.haltSent = false;
   s.retry = null;
-  s.limitHint = '';
+  s.limitSignal = null;
   // מה שנשמר כאן הוא מה שיאפשר להמשיך את העבודה אחרי שהמכסה תתחדש. בלי
   // התמונות: הן כבדות, והן כבר בהקשר של הסשן שאליו נעשה resume.
   s.lastTurn = { ...stripImages(msg), nonce: null };
@@ -3889,23 +3896,8 @@ app.get('/api/duet/:id/version/:v', (req, res) => {
 
 const LIMIT_PCT = 95;                       // ממנו והלאה החלון נחשב "נגמר"
 
-// הטקסטים שבהם ה-CLI וה-API מדווחים על מיצוי מכסה. נבדקים *רק* על ערוצי
-// שגיאה (stderr, result שנכשל) ולא על תשובת המודל — אחרת תשובה שמסבירה מה זה
-// rate limit הייתה מפילה את השיחה להמתנה של חמש שעות.
-const LIMIT_RE = /(usage limit reached|session limit|hit your .{0,40}limit|rate[_\s-]?limit|limit will reset|exceeded your .{0,30}quota|out of (?:free )?usage|insufficient quota|429)/i;
-
 const toMs = (iso) => { const t = Date.parse(iso || ''); return isNaN(t) ? 0 : t; };
-
-/** חילוץ שעת איפוס מתוך הודעת השגיאה עצמה — גיבוי כשאין נתוני מכסה חיים. */
-function parseResetFromText(text) {
-  const t = String(text || '');
-  // "Claude AI usage limit reached|1754812800" — חותם זמן יוניקס בשניות
-  const epoch = t.match(/\b(1[6-9]\d{8})\b/);
-  if (epoch) return Number(epoch[1]) * 1000;
-  const iso = t.match(/\b\d{4}-\d{2}-\d{2}T[\d:.]+Z?\b/);
-  if (iso) return toMs(iso[0]);
-  return 0;
-}
+// LIMIT_RE / parseResetFromText — ב־lib/limit-detect.js (גיבוי טקסט בלבד)
 
 /**
  * האם מה שנגמר הוא חלון הסשן — ומתי הוא מתאפס.
@@ -3943,20 +3935,28 @@ function broadcastLimit(s) {
 }
 
 /**
- * נקרא כשתור נכשל עם טקסט שנראה כמו מיצוי מכסה.
+ * נקרא כשתור נעצר עם אות מיצוי מכסה (מובנה או גיבוי טקסט).
  * produced = האם התור הספיק להוציא פלט; נקבע כאן ולא אחר כך, כי עד שהבדיקה
  * מול ה-API חוזרת התהליך כבר עשוי להיות באמצע תור אחר.
  */
-async function onLimitHit(s, text, produced) {
+async function onLimitHit(s, signalOrText, produced) {
   if (s.limit || s.limitChecking) return;
+  const signal = normalizeLimitSignal(signalOrText);
+  const displayText = (signal && signal.text)
+    || (typeof signalOrText === 'string' ? signalOrText : '')
+    || 'מיצוי מכסת סשן';
   // שחקן בדואט לא נכנס למנגנון ההמתנה-והמשך של שיחה רגילה: ההמשך שם משגר את
   // הפרומפט הקודם כטקסט חופשי, וזה בדיוק מה ששובר את פרוטוקול התוצר. במקום זה
   // הריצה נעצרת עם שגיאה גלויה וכפתור "נסה שוב".
-  if (s.duetRole) { emit(s, { kind: 'limit_stop', text: String(text || '').slice(0, 300) }); return; }
+  if (s.duetRole) { emit(s, { kind: 'limit_stop', text: String(displayText).slice(0, 300) }); return; }
   s.limitChecking = true;   // מקפיא את התור עד שתיפול החלטה (ראו drainQueue)
   const gen = s.gen;
-  let cls = null;
-  try { cls = await classifyLimit(text); } catch {}
+  // ראשי: סיווג מ־rateLimitType (five_hour/seven_day) — דטרמיניסטי, בלי usage API.
+  let cls = classifyFromSignal(signal);
+  // גיבוי: usage API + טקסט — כשאין rateLimitType (או מקור טקסט בלבד)
+  if (!cls) {
+    try { cls = await classifyLimit(displayText); } catch {}
+  }
   s.limitChecking = false;
   // gen לבדו הוא המדד ל"בינתיים התחיל תור אחר": הוא עולה בכל הפעלה והריגה של
   // תהליך. הסתמכות על s.running הפילה את הזיהוי במרוץ — הבדיקה מול ה-API
@@ -3968,7 +3968,7 @@ async function onLimitHit(s, text, produced) {
     const resetsAt = Number(cls.resetsAt) > 0
       ? Number(cls.resetsAt)
       : (Date.now() + 5 * 3600 * 1000);
-    s.limit = { kind: 'session', resetsAt, at: Date.now(), produced: !!produced, text: String(text || '').slice(0, 300) };
+    s.limit = { kind: 'session', resetsAt, at: Date.now(), produced: !!produced, text: String(displayText).slice(0, 300) };
     killChild(s);   // אין טעם להחזיק תהליך שממתין חמש שעות; ה---resume יחזיר אותו
     // תזמון אמיתי באותה מערכת של הודעות מתוזמנות — שורד הפעלה מחדש ונורה ב־resetsAt
     upsertLimitResumeSchedule(s, s.limit);
@@ -3991,11 +3991,7 @@ async function onLimitHit(s, text, produced) {
   else drainQueue(s);
 }
 
-/**
- * ההמשך עצמו: מפעילים מחדש על אותו סשן ומבקשים להשלים את מה שנקטע.
- * מבקשים "המשך" ולא שולחים את הפרומפט המקורי שוב, כדי שהעבודה שכבר בוצעה לפני
- * העצירה לא תיעשה פעמיים — היא נמצאת בהקשר שה---resume מחזיר.
- */
+
 function resumeAfterLimit(s, manual, opts = {}) {
   const lim = s.limit;
   if (!lim) return false;
