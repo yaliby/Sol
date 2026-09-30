@@ -265,6 +265,7 @@ t.section('השרת משגר ומשמר');
   t.ok('שחזור לא מאבד תזמונים ליד מכסה ישנה', /התור והתזמונים האחרים כן/.test(srv));
   t.ok('דדופ limit_resume', /seenLr|synthetic/.test(srv));
   t.ok('רשימה מחשבת defaultPrompt', /function limitResumeListFields\(/.test(srv) && /defaultPrompt:/.test(srv));
+  t.ok('LIMIT_RESUME_LABEL מיובא לשרת', /LIMIT_RESUME_LABEL[,\s]/.test((srv.match(/const \{[\s\S]*?\} = require\('\.\/lib\/schedule'\);/) || [''])[0]));
   t.ok('עדכון זהה לברירת מחדל מנקה דריסה', /trimmed === def/.test(srv));
 }
 

@@ -43,7 +43,7 @@ const { resetReplaySince } = require('./lib/subscribe-replay');
 const {
   MAX_SCHEDULES, buildItem: buildScheduleItem, buildLimitResumeItem,
   applyScheduleUpdate, scheduleView, persistShape: persistSchedules,
-  KIND_LIMIT_RESUME, LIMIT_RESUME_ID, isLimitResume, promptOnly,
+  KIND_LIMIT_RESUME, LIMIT_RESUME_ID, LIMIT_RESUME_LABEL, isLimitResume, promptOnly,
   limitResumeCustomText, resumePromptForLimit,
   buildHistoryEntry, appendHistory, historyView, persistHistory,
 } = require('./lib/schedule');
