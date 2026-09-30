@@ -3356,6 +3356,12 @@ function startChild(s, opts) {
       // ייעצר בעוד רגע, וגם למה הוא נעצר בדיעבד.
       if (evt.type === 'rate_limit_event' && evt.rate_limit_info && evt.rate_limit_info.status !== 'allowed') {
         dbg('cli.rate_limit', { convId: s.id, info: evt.rate_limit_info });
+        // rejected = המכסה נסגרה בפועל. משאירים רמז גם כשניסוח הודעת ה-API משתנה
+        // (למשל "session limit") כדי ש-onCliResult עדיין יקרא ל-onLimitHit.
+        if (evt.rate_limit_info.status === 'rejected' && !s.limitHint) {
+          const resetSec = Number(evt.rate_limit_info.resetsAt) || 0;
+          s.limitHint = 'usage limit reached' + (resetSec > 1e9 ? '|' + Math.floor(resetSec) : '');
+        }
       }
       // ההודעה הסינתטית שה-CLI מייצר כשהוא מוותר. זה הטקסט שמסביר למשתמש
       // למה התשובה נפסקה — והמקום היחיד שבו הוא קיים.
@@ -3886,7 +3892,7 @@ const LIMIT_PCT = 95;                       // ממנו והלאה החלון נ
 // הטקסטים שבהם ה-CLI וה-API מדווחים על מיצוי מכסה. נבדקים *רק* על ערוצי
 // שגיאה (stderr, result שנכשל) ולא על תשובת המודל — אחרת תשובה שמסבירה מה זה
 // rate limit הייתה מפילה את השיחה להמתנה של חמש שעות.
-const LIMIT_RE = /(usage limit reached|rate[_\s-]?limit|limit will reset|exceeded your .{0,30}quota|out of (?:free )?usage|insufficient quota|429)/i;
+const LIMIT_RE = /(usage limit reached|session limit|hit your .{0,40}limit|rate[_\s-]?limit|limit will reset|exceeded your .{0,30}quota|out of (?:free )?usage|insufficient quota|429)/i;
 
 const toMs = (iso) => { const t = Date.parse(iso || ''); return isNaN(t) ? 0 : t; };
 
