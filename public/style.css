@@ -2923,7 +2923,14 @@ body.anon-mode .composer-card {
 }
 .sch-actions button:hover { border-color: var(--border); filter: brightness(1.03); }
 .sch-actions .sch-go { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.sch-actions .sch-edit:hover { border-color: var(--accent); color: var(--accent); }
 .sch-actions .sch-x:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.sch-edit-back {
+  margin-top: 4px; width: 100%; min-height: 40px; border-radius: 10px;
+  border: 1px solid var(--border); background: transparent; color: var(--text-dim);
+  font: inherit; cursor: pointer;
+}
+.sch-edit-back:hover { border-color: var(--border); color: var(--text); filter: brightness(1.03); }
 @media (max-width: 760px) {
   .sch-row { flex-wrap: wrap; }
   .sch-actions { width: 100%; }

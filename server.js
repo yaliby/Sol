@@ -42,7 +42,7 @@ const { makeChatTitle } = require('./lib/chat-title');
 const { resetReplaySince } = require('./lib/subscribe-replay');
 const {
   MAX_SCHEDULES, buildItem: buildScheduleItem, buildLimitResumeItem,
-  scheduleView, persistShape: persistSchedules,
+  applyScheduleUpdate, scheduleView, persistShape: persistSchedules,
   KIND_LIMIT_RESUME, LIMIT_RESUME_ID, isLimitResume, promptOnly,
   buildHistoryEntry, appendHistory, historyView, persistHistory,
 } = require('./lib/schedule');
@@ -3700,6 +3700,43 @@ function removeSchedule(s, id) {
   broadcastSchedules(s);
 }
 
+/**
+ * מעדכן תזמון ממתין: מאמת, מחליף, מזיין טיימר מחדש, משמר ומשדר.
+ * מחזיר { ok, error? }.
+ */
+function updateSchedule(s, id, patch) {
+  if (!s || !id) return { ok: false, error: 'חסר מזהה' };
+  if (!s.schedules) s.schedules = [];
+  let idx = s.schedules.findIndex((x) => x.id === id);
+  // limit_resume סינתטי (מכסה בלי פריט חי) — יוצרים פריט ואז מעדכנים
+  if (idx < 0 && id === LIMIT_RESUME_ID && s.limit) {
+    upsertLimitResumeSchedule(s, s.limit);
+    idx = s.schedules.findIndex((x) => isLimitResume(x));
+  }
+  if (idx < 0) return { ok: false, error: 'התזמון לא נמצא' };
+  const cur = s.schedules[idx];
+  const applied = applyScheduleUpdate(cur, patch);
+  if (!applied.ok) return applied;
+  disarmSchedule(cur);
+  // משמרים timer לא — העותק החדש; מזיינים מחדש
+  const nextItem = applied.item;
+  s.schedules[idx] = nextItem;
+  s.schedules.sort((a, b) => a.at - b.at);
+  s.lastUsed = Date.now();
+  armSchedule(s, nextItem);
+  // limit_resume: מסנכרנים את שעת האיפוס בפס המכסה עם שעת השיגור
+  if (isLimitResume(nextItem) && s.limit && patch && patch.at != null) {
+    const fireAt = Number(nextItem.at) || 0;
+    s.limit = {
+      ...s.limit,
+      resetsAt: Math.max(0, fireAt - RESUME_GRACE_MS),
+    };
+    broadcastLimit(s);
+  }
+  broadcastSchedules(s);
+  return { ok: true };
+}
+
 function clearSchedules(s) {
   if (!s.schedules || !s.schedules.length) return;
   // מבטל רק פרומפטים מתוזמנים — משימת limit_resume נשארת עד ביטול/המשך מפורש
@@ -4217,6 +4254,29 @@ app.post('/api/schedules/cancel', express.json({ limit: '32kb' }), (req, res) =>
     broadcastLimit(s);
   } else {
     removeSchedule(s, id);
+  }
+  res.json({ ok: true, ...schedulesPayload() });
+});
+
+app.post('/api/schedules/update', express.json({ limit: '64kb' }), (req, res) => {
+  const body = req.body || {};
+  const convId = String(body.convId || '');
+  const id = String(body.id || '');
+  if (!VALID_ID.test(convId) || !id) return res.status(400).json({ ok: false, error: 'חסר מזהה' });
+  const s = sessions.get(convId);
+  if (!s) return res.status(404).json({ ok: false, error: 'אין תזמון פעיל לשיחה הזו' });
+  const patch = {};
+  if (body.text != null) patch.text = body.text;
+  if (body.at != null) patch.at = body.at;
+  if (body.model != null) patch.model = body.model;
+  if (body.effort != null) patch.effort = body.effort;
+  if (body.permissionMode != null) patch.permissionMode = body.permissionMode;
+  if (body.cwd != null) patch.cwd = body.cwd;
+  if (!Object.keys(patch).length) return res.status(400).json({ ok: false, error: 'אין מה לעדכן' });
+  const result = updateSchedule(s, id, patch);
+  if (!result.ok) {
+    const code = result.error === 'התזמון לא נמצא' ? 404 : 400;
+    return res.status(code).json({ ok: false, error: result.error });
   }
   res.json({ ok: true, ...schedulesPayload() });
 });

@@ -11,7 +11,8 @@ const {
   MAX_SCHEDULES, MIN_LEAD_MS, MAX_LEAD_MS,
   MAX_HISTORY_GLOBAL, MAX_HISTORY_PER_CONV,
   KIND_LIMIT_RESUME, LIMIT_RESUME_ID, isLimitResume, promptOnly,
-  validateSchedule, buildItem, buildLimitResumeItem, scheduleView, persistShape, dueItems,
+  validateSchedule, buildItem, buildLimitResumeItem, applyScheduleUpdate,
+  scheduleView, persistShape, dueItems,
   buildHistoryEntry, appendHistory, historyView,
 } = require('../lib/schedule.js');
 
@@ -47,7 +48,7 @@ t.section('בניית פריט ושידור');
   t.eq('השולח נרשם', built.item.by, 'Mac');
 
   const view = scheduleView([built.item]);
-  t.eq('השידור בלי msg המלא', Object.keys(view[0]).sort().join(), 'at,by,effort,id,kind,model,permissionMode,resetsAt,text');
+  t.eq('השידור בלי msg המלא', Object.keys(view[0]).sort().join(), 'at,by,cwd,effort,id,kind,model,permissionMode,resetsAt,text');
   t.eq('סוג פרומפט', view[0].kind, 'prompt');
   t.ok('הטיימר לא בשידור', !('timer' in view[0]));
 
@@ -87,7 +88,50 @@ t.section('limit_resume כתזמון');
   t.eq('שעה בעבר מותרת להמשך־מכסה', past.ok, true);
 }
 
+t.section('עדכון תזמון ממתין');
+{
+  const now = 1_700_000_000_000;
+  const built = buildItem({
+    text: 'מקורי', at: now + 120_000, model: 'sonnet', permissionMode: 'god', cwd: '/tmp',
+  }, { by: 'Mac' }, now);
+  t.eq('בסיס תקין', built.ok, true);
+
+  const badPast = applyScheduleUpdate(built.item, { at: now + 1000 }, now);
+  t.eq('שעה קרובה מדי נדחית בעדכון', badPast.ok, false);
+
+  const badEmpty = applyScheduleUpdate(built.item, { text: '  ' }, now);
+  t.eq('טקסט ריק נדחה בעדכון', badEmpty.ok, false);
+
+  const ok = applyScheduleUpdate(built.item, {
+    text: '  מעודכן  ', at: now + 300_000, model: 'opus', effort: 'high', permissionMode: 'plan', cwd: '/work',
+  }, now);
+  t.eq('עדכון פרומפט עובר', ok.ok, true);
+  t.eq('טקסט חדש', ok.item.msg.text, 'מעודכן');
+  t.eq('שעה חדשה', ok.item.at, now + 300_000);
+  t.eq('מודל חדש', ok.item.msg.model, 'opus');
+  t.eq('מאמץ חדש', ok.item.msg.effort, 'high');
+  t.eq('הרשאות חדשות', ok.item.msg.permissionMode, 'plan');
+  t.eq('cwd חדש', ok.item.msg.cwd, '/work');
+  t.eq('מזהה נשמר', ok.item.id, built.item.id);
+  t.eq('שולח נשמר', ok.item.by, 'Mac');
+  t.ok('בלי timer בעותק', !('timer' in ok.item));
+
+  const partial = applyScheduleUpdate(built.item, { text: 'רק טקסט' }, now);
+  t.eq('עדכון חלקי — שעה נשמרת', partial.item.at, built.item.at);
+  t.eq('עדכון חלקי — מודל נשמר', partial.item.msg.model, 'sonnet');
+
+  const lr = buildLimitResumeItem({ at: now + 120_000, resetsAt: now + 90_000 });
+  const lrBad = applyScheduleUpdate(lr.item, { text: 'הערה' }, now);
+  t.eq('limit_resume בלי at נדחה', lrBad.ok, false);
+  const lrOk = applyScheduleUpdate(lr.item, { at: now + 600_000 }, now);
+  t.eq('limit_resume מעדכן שעה', lrOk.ok, true);
+  t.eq('שעת LR חדשה', lrOk.item.at, now + 600_000);
+  t.eq('resetsAt מסונכרן', lrOk.item.msg.resetsAt, now + 600_000);
+  t.eq('טקסט LR לא משתנה מעדכון', lrOk.item.msg.text, lr.item.msg.text);
+}
+
 t.section('היסטוריית תזמונים');
+
 {
   const now = Date.now();
   const built = buildItem({ text: 'בדוק', at: now + 60_000 }, {}, now);
@@ -149,6 +193,8 @@ t.section('השרת משגר ומשמר');
   t.ok('fireSchedule מטפל ב-limit_resume', /isLimitResume\(item\)/.test(srv) && /resumeAfterLimit\(s, false\)/.test(srv));
   t.ok('API רשימה מרכזית', /app\.get\('\/api\/schedules'/.test(srv));
   t.ok('API ביטול', /app\.post\('\/api\/schedules\/cancel'/.test(srv));
+  t.ok('API עדכון', /app\.post\('\/api\/schedules\/update'/.test(srv));
+  t.ok('updateSchedule בשרת', /function updateSchedule\(/.test(srv));
   t.ok('API הרץ עכשיו', /app\.post\('\/api\/schedules\/run-now'/.test(srv));
   t.ok('API מנקה היסטוריה', /app\.post\('\/api\/schedules\/clear-history'/.test(srv));
   t.ok('תשובה עם pending+history', /schedulesPayload\(\)/.test(srv) && /pending/.test(srv) && /history/.test(srv));
@@ -180,6 +226,9 @@ t.section('הממשק');
   t.ok('paint מקבל pending+history', /normalizeSchedulesPayload\(data\)/.test(app));
   t.ok('ניקוי היסטוריה בממשק', /clear-history/.test(app));
   t.ok('כותרות סעיפים ב-CSS', /sch-section-h/.test(css));
+  t.ok('כפתור עריכה בממתינות', /sch-edit/.test(app) && /openScheduleEdit\(/.test(app));
+  t.ok('שמירה דרך API עדכון', /\/api\/schedules\/update/.test(app));
+  t.ok('עריכת limit_resume לשעה', /שעת המשך/.test(app) || /עריכת המשך/.test(app));
 }
 
 import { findBrowser, launch, newPage, startServer, freePort } from './browser.mjs';
