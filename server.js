@@ -3716,7 +3716,20 @@ function updateSchedule(s, id, patch) {
   }
   if (idx < 0) return { ok: false, error: 'התזמון לא נמצא' };
   const cur = s.schedules[idx];
-  const applied = applyScheduleUpdate(cur, patch);
+  // טקסט זהה לברירת המחדל המחושבת = לא דריסה (חוזרים לתווית)
+  let effective = patch;
+  if (isLimitResume(cur) && patch && patch.text != null) {
+    const trimmed = String(patch.text).trim();
+    if (trimmed && trimmed !== LIMIT_RESUME_LABEL) {
+      const def = resumePromptForLimit(
+        s.limit || { produced: cur.msg && cur.msg.produced },
+        { text: LIMIT_RESUME_LABEL },
+        (s.lastTurn && s.lastTurn.text) || ''
+      );
+      if (trimmed === def) effective = { ...patch, text: '' };
+    }
+  }
+  const applied = applyScheduleUpdate(cur, effective);
   if (!applied.ok) return applied;
   disarmSchedule(cur);
   // משמרים timer לא — העותק החדש; מזיינים מחדש
@@ -4191,6 +4204,20 @@ function loadResumeState() {
 
 /* ---------- API: כל התזמונים ---------- */
 
+/** produced / original / defaultPrompt לרשימת תזמונים — לממשק העריכה. */
+function limitResumeListFields(s, item) {
+  const lim = s.limit || (item && item.msg
+    ? { produced: item.msg.produced }
+    : {});
+  const original = String((s.lastTurn && s.lastTurn.text) || '').slice(0, 800);
+  return {
+    // נשמר כ-boolean מדויק: false = מסלול "לא הופק"; אחרת מסלול "הופק"
+    produced: lim.produced === false ? false : true,
+    original,
+    defaultPrompt: resumePromptForLimit(lim, { text: LIMIT_RESUME_LABEL }, original),
+  };
+}
+
 function listAllSchedules() {
   const out = [];
   const now = Date.now();
@@ -4207,8 +4234,10 @@ function listAllSchedules() {
         hasLiveLr = true;
         seenLr.add(s.id);
       }
+      const extra = isLimitResume(item) ? limitResumeListFields(s, item) : {};
       out.push({
         ...view,
+        ...extra,
         convId: s.id,
         title,
         status: item.at <= now ? 'due' : 'armed',
@@ -4220,6 +4249,7 @@ function listAllSchedules() {
     // מכסה בלי תזמון חי — שורה סינתטית אחת בלבד (לא לצד limit_resume אמיתי)
     if (s.limit && !hasLiveLr && !seenLr.has(s.id)) {
       const at = (Number(s.limit.resetsAt) || now) + RESUME_GRACE_MS;
+      const lrFields = limitResumeListFields(s, null);
       out.push({
         id: LIMIT_RESUME_ID,
         kind: KIND_LIMIT_RESUME,
@@ -4230,6 +4260,9 @@ function listAllSchedules() {
         effort: (s.lastTurn && s.lastTurn.effort) || '',
         by: null,
         resetsAt: s.limit.resetsAt,
+        produced: lrFields.produced,
+        original: lrFields.original,
+        defaultPrompt: lrFields.defaultPrompt,
         convId: s.id, title,
         status: at <= now ? 'due' : 'armed',
         limit: { kind: s.limit.kind, resetsAt: s.limit.resetsAt, at: s.limit.at },

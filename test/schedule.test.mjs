@@ -77,6 +77,11 @@ t.section('limit_resume כתזמון');
   const view = scheduleView([built.item]);
   t.eq('השידור נושא kind', view[0].kind, KIND_LIMIT_RESUME);
   t.ok('עם resetsAt', view[0].resetsAt === now + 90_000);
+  t.eq('השידור נושא produced', view[0].produced, true);
+  const viewFalse = scheduleView([buildLimitResumeItem({
+    at: now + 120_000, resetsAt: now + 90_000, produced: false,
+  }).item]);
+  t.eq('produced=false בשידור', viewFalse[0].produced, false);
   t.eq('טקסט השגיאה לא נהיה הפרומפט', built.item.msg.text, LIMIT_RESUME_LABEL);
   t.eq('limitText שומר את השגיאה', built.item.msg.limitText, 'usage limit');
 
@@ -259,6 +264,8 @@ t.section('השרת משגר ומשמר');
   t.ok('קובץ היסטוריה', /schedules-history\.json/.test(srv));
   t.ok('שחזור לא מאבד תזמונים ליד מכסה ישנה', /התור והתזמונים האחרים כן/.test(srv));
   t.ok('דדופ limit_resume', /seenLr|synthetic/.test(srv));
+  t.ok('רשימה מחשבת defaultPrompt', /function limitResumeListFields\(/.test(srv) && /defaultPrompt:/.test(srv));
+  t.ok('עדכון זהה לברירת מחדל מנקה דריסה', /trimmed === def/.test(srv));
 }
 
 t.section('הממשק');
@@ -289,6 +296,9 @@ t.section('הממשק');
   t.ok('עריכת limit_resume כוללת פרומפט', /schedEditText/.test(app) && /פרומפט המשך/.test(app));
   t.ok('עריכת limit_resume שולחת מודל ומאמץ', /schedEditModel/.test(app) && /schedEditEffort/.test(app) && /schedEditPerm/.test(app));
   t.ok('שמירת LR שולחת permissionMode', /permissionMode: perm\.value/.test(app));
+  t.ok('עריכת LR מציגה ברירת מחדל', /function limitResumeDefaultPrompt\(/.test(app) && /lrDefault/.test(app));
+  t.ok('שמירת LR זהה לברירת מחדל מנקה דריסה', /prompt === String\(lrDefault/.test(app));
+  t.ok('textarea מתמלא בברירת מחדל בלי דריסה', /lrCustom \|\| lrDefault/.test(app));
 }
 
 import { findBrowser, launch, newPage, startServer, freePort } from './browser.mjs';

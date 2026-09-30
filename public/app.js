@@ -7626,6 +7626,15 @@ function paintSchedulesList(wrap, data) {
   wrap.appendChild(histSec);
 }
 const LIMIT_RESUME_LABEL = 'המשך אחרי חידוש מכסת הסשן';
+const RESUME_NOT_PRODUCED = 'המשך מהנקודה שבה נעצרת.';
+const RESUME_PRODUCED_HEAD = 'מכסת הסשן התחדשה. המשך בדיוק מהנקודה שבה נעצרת והשלם את המשימה, בלי לחזור על עבודה שכבר ביצעת.';
+/** פרומפט ברירת המחדל שיישלח ב-limit_resume (זהה ל-resumePromptForLimit בשרת). */
+function limitResumeDefaultPrompt(row) {
+  if (row && typeof row.defaultPrompt === 'string' && row.defaultPrompt) return row.defaultPrompt;
+  const orig = String((row && row.original) || '').slice(0, 800);
+  if (row && row.produced === false) return orig || RESUME_NOT_PRODUCED;
+  return orig ? `${RESUME_PRODUCED_HEAD}\n\nהמשימה המקורית הייתה:\n${orig}` : RESUME_PRODUCED_HEAD;
+}
 function schRowText(row) {
   if (!row || row.kind !== 'limit_resume') return (row && row.text) || 'פרומפט';
   const t = row.text || '';
@@ -7636,23 +7645,23 @@ function schRowText(row) {
 function openScheduleEdit(row, listWrap) {
   if (!row || !row.convId || !row.id) return;
   const isLr = row.kind === 'limit_resume';
+  const lrDefault = isLr ? limitResumeDefaultPrompt(row) : '';
+  const lrCustom = isLr && row.text && row.text !== LIMIT_RESUME_LABEL ? row.text : '';
   const when = new Date(Number(row.at) || Date.now());
   if (Number.isNaN(when.getTime())) when.setTime(Date.now() + 3600 * 1000);
   const wrap = el('div', 'sched-form');
   wrap.appendChild(el('div', 'modal-note',
     isLr
-      ? 'שעת ההמשך, הפרומפט, המודל, המאמץ וההרשאות. פרומפט ריק משאיר את ברירת המחדל: אם כבר הופק פלט — ממשיכים בלי לחזור על עבודה; אם לא הופק — נשלחת שוב המשימה המקורית. טקסט כאן מחליף את שני המסלולים.'
+      ? 'שעת ההמשך, הפרומפט, המודל, המאמץ וההרשאות. הפרומפט מציג את ברירת המחדל שתישלח (לפי הופק/לא הופק). שמירה בלי שינוי משאירה את ברירת המחדל; עריכה שומרת דריסה.'
       : 'עריכת משימה ממתינה — הטקסט והשעה נשמרים מחדש על אותו תזמון.'));
 
   const text = el('textarea');
   text.id = 'schedEditText';
-  text.rows = 4;
+  text.rows = 6;
   text.placeholder = isLr
-    ? 'פרומפט המשך (ריק = לפי הופק / לא הופק)…'
+    ? 'פרומפט המשך (ברירת המחדל מוצגת — ערוך כדי לדרוס)…'
     : 'מה לשלוח באותו סשן…';
-  text.value = isLr
-    ? ((row.text && row.text !== LIMIT_RESUME_LABEL) ? row.text : '')
-    : (row.text || '');
+  text.value = isLr ? (lrCustom || lrDefault) : (row.text || '');
   wrap.appendChild(text);
 
   const whenRow = el('div', 'sched-when');
@@ -7725,8 +7734,10 @@ function openScheduleEdit(row, listWrap) {
     if (!date.value || !time.value) { toast('בחרו תאריך ושעה'); return; }
     const at = new Date(date.value + 'T' + time.value).getTime();
     if (!Number.isFinite(at)) { toast('שעה לא תקינה', true); return; }
-    const prompt = (text.value || '').trim();
+    let prompt = (text.value || '').trim();
     if (!isLr && !prompt) { toast('כתוב פרומפט לתזמון'); text.focus(); return; }
+    // זהה לברירת המחדל → לא דריסה (השרת שומר תווית)
+    if (isLr && prompt === String(lrDefault || '').trim()) prompt = '';
     const body = {
       convId: row.convId, id: row.id, at,
       text: prompt,
