@@ -615,7 +615,7 @@ function applyProviderExtras(body, extras) {
  *            עשרות מודלים מתפצל לתתי-קבוצות; ברירת המחדל היא קבוצה אחת.
  * envHint  — שם משתנה הסביבה שמופיע בהודעת שגיאה, כדי שיהיה ברור מה לתקן.
  */
-function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint, groupOf, health } = {}) {
+function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint, groupOf, health, normalizeRawId, acceptRaw } = {}) {
   let BASE_URL = String(baseUrl).replace(/\/+$/, '');
   let API_KEY = apiKey;
   const PREFIX = prefix;
@@ -860,8 +860,15 @@ function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint
       const data = Array.isArray(j) ? j : (Array.isArray(j && j.data) ? j.data : null);
       if (!data) { lastFailReason = '/v1/models לא החזיר data'; return null; }
       const models = data.map((m) => {
-        const raw = typeof m === 'string' ? m : (m && (m.id || m.name));
+        let raw = typeof m === 'string' ? m : (m && (m.id || m.name));
         if (!raw) return null;
+        raw = String(raw);
+        // ספקים כמו Google AI Studio מחזירים `models/gemini-…`; התחילית הפנימית
+        // לא שייכת לבורר שלנו וגם מבלבלת את מיפוי הכינויים.
+        if (typeof normalizeRawId === 'function') {
+          const norm = normalizeRawId(raw, m);
+          if (norm != null && String(norm).trim()) raw = String(norm).trim();
+        }
         // Claude Code הוא סוכן: בלי קריאת כלים כל תור נכשל. מודל שמצהיר מפורשות
         // שאינו תומך לא מוצג — עדיף שלא יופיע בתפריט מאשר שייבחר וייפול.
         const caps = (typeof m === 'object' && m.capabilities) || null;
@@ -872,6 +879,7 @@ function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint
         const kind = typeof m === 'object' ? m.type : '';
         if (kind === 'embeddings' || kind === 'embedding') return null;
         if (/(^|[-_/])embed/i.test(String(raw))) return null;
+        if (typeof acceptRaw === 'function' && !acceptRaw(raw, m)) return null;
         const name = (typeof m === 'object' && (m.display_name || m.name)) || raw;
         // `name` נושא את שם הספק כי הוא מוצג גם מחוץ להקשר (שורת המצב, דואט);
         // `short` הוא מה שמופיע בתוך הקבוצה בבורר, שם הספק כבר כתוב בכותרת.
@@ -1137,6 +1145,26 @@ function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint
  * אחד מהם בלי לגעת בקוד. ספק שכתובתו מוגדרת אבל אינו רץ אינו מפריע לכלום:
  * המעקב פשוט לא ימצא מודלים והתפריט יישאר בלעדיו.
  */
+/** מסיר את קידומת `models/` שמחזיר Google Generative Language API. */
+function normalizeGeminiRawId(raw) {
+  return String(raw || '').replace(/^models\//i, '');
+}
+
+/**
+ * מודלי שיחה/סוכן שמתאימים לגשר Anthropic⇄OpenAI. תמונה, TTS, Live, Veo,
+ * Lyria, Robotics והטמעה נדחים — הם לא יודעים tool_use של Claude Code.
+ */
+function isGeminiChatModel(raw) {
+  const id = String(raw || '');
+  if (!id) return false;
+  if (/(^|[-_/])(embed|embedding|tts|image|imagen|veo|lyria|audio|transcribe|live|robotics|computer-use|nano-banana)([-_/]|$)/i.test(id)) {
+    return false;
+  }
+  // משפחות שיחה מוכרות + סוכני מחקר/Antigravity. כל השאר (למשל מזהים פנימיים
+  // חדשים בלי gemini בשם) נשאר בחוץ עד שנזהה אותם.
+  return /gemini|gemma|aqa|antigravity|deep-research/i.test(id);
+}
+
 function loadProviders(overrides = {}) {
   // הסדר כאן הוא גם סדר הקבוצות בבורר המודלים: השרת המקומי לפני OmniRoute,
   // כי הוא מגיש מעט מודלים וחבל שיישבו מתחת למאה רשומות.
@@ -1189,7 +1217,14 @@ function loadProviders(overrides = {}) {
       prefix: 'gemini/',
       groupOf: () => 'Gemini · Google',
       timeoutMs: Number(process.env.GEMINI_TIMEOUT_MS) || 0,
-      envHint: 'GEMINI_API_KEY',
+      envHint: 'GEMINI_API_KEY / GOOGLE_API_KEY',
+      // Google מחזיר `models/<id>`; בלי זה הבורר מציג gemini/models/gemini-…
+      normalizeRawId: normalizeGeminiRawId,
+      // רשימת Google כוללת תמונה/אודיו/וידאו/הטמעה — לא מתאימים לסוכן Claude Code.
+      acceptRaw: isGeminiChatModel,
+      // בדיקות בריאות שורפות את מכסת החינם של AI Studio (עשרות מודלים × ping).
+      // הרשימה מסוננת כבר ב-acceptRaw; כיבוי הבדיקות משאיר את כל מודלי השיחה בתפריט.
+      health: { enabled: false },
     });
   }
 
@@ -1204,11 +1239,14 @@ module.exports = {
   applyProviderExtras,
   resolveModelAlias,
   DEPRECATED_GEMINI_ALIASES,
+  normalizeGeminiRawId,
+  isGeminiChatModel,
   // מיוצא לבדיקות ידניות של התרגום בלי להרים תהליך CLI
   _internal: {
     translateRequest, translateResponse, createStreamTranslator, parseSse,
     PROBE, nextProbeDelay, applyProviderExtras, normalizeLocalUrl, normalizeLocalExtras,
     resolveModelAlias, DEPRECATED_GEMINI_ALIASES,
+    normalizeGeminiRawId, isGeminiChatModel,
     classifyProbeFailure, resolveHealthConfig, modelProbePriority,
   },
 };
