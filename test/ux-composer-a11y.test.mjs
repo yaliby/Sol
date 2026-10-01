@@ -166,12 +166,14 @@ t.section('שבב התרעות — aria-label');
   t.ok('renderNotifyChip כותב aria-label', /aria-label/.test(snip));
 }
 
-t.section('כותרת שיחה — clamp בשם מחדש + auto-title קצר');
+t.section('כותרת שיחה — rename ידני + auto-title אחרי חילוף');
 {
   const snip = slice('function startRename(', 'function renderConvList(');
   t.ok('rename גוזר עם clamp', /clamp\s*\(\s*v\s*,\s*80\s*\)/.test(snip));
-  t.ok('auto-title דרך makeChatTitle', /conv\.title = makeChatTitle\(text/.test(app));
-  t.ok('makeChatTitle מוגדר', /function makeChatTitle\(/.test(app));
+  t.ok('rename מסמן titleSource=user', /titleSource = 'user'/.test(snip));
+  t.ok('auto-title אחרי finalize (לא בשליחה)', /maybeRequestAutoTitle\(conv\)/.test(app));
+  t.ok('לא clamp בשליחה הראשונה', !/conv\.title = makeChatTitle\(text/.test(app));
+  t.ok('makeChatTitle מוגדר כגיבוי', /function makeChatTitle\(/.test(app));
 }
 
 t.section('Escape סוגר overlays');
@@ -485,7 +487,7 @@ t.section('סבב 14 — מחיקה / דואט / שיתוף / יומן');
 {
   const del = slice('function deleteConv(', 'function updateStatusbar(');
   t.ok('מחיקת שיחה דורשת confirm', /confirm\(/.test(del) && /למחוק את/.test(del));
-  t.ok('שיחה חדשה מאשרת עצירת תור פעיל', /לעצור אותה ולפתוח שיחה חדשה/.test(app));
+  t.ok('שיחה חדשה לא עוצרת תור רץ', /תור רץ בשיחה הנוכחית אינו סיכון/.test(app) && !/לעצור אותה ולפתוח שיחה חדשה/.test(app));
   t.ok('דואט ממתין לסנכרון במקום טופס', /_awaitDuetSync/.test(app) && /טוען את מצב הדואט/.test(app));
   t.ok('שיתוף ריק → toast', /השיתוף לא הגיע/.test(app));
   t.ok('העתקת יומן דרך copyText', /copyText\(body\)/.test(app) && /אין יומן להעתקה/.test(app));

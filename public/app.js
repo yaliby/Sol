@@ -10,8 +10,11 @@ const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const clamp = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : (s || ''));
 
-/* כותרת שיחה קצרה — מקור האמת ב־lib/chat-title.js (לשמור מסונכרן). */
-const TITLE_MAX = 32;
+/* כותרת שיחה — מקור האמת ב־lib/chat-title.js (לשמור מסונכרן).
+   המסלול הראשי: Haiku אחרי חילופי user+assistant (ראו maybeRequestAutoTitle).
+   makeChatTitle כאן הוא גיבוי היוריסטי בלבד — לא חיתוך כמקור ראשי. */
+const TITLE_MAX = 40;
+const TITLE_DEFAULT = 'שיחה חדשה';
 const TITLE_FALLBACK = 'תמונה מצורפת';
 const TITLE_LEAD_RE = new RegExp(
   '^(?:' +
@@ -20,7 +23,10 @@ const TITLE_LEAD_RE = new RegExp(
     'צדיק|אחי|רגע|בבקשה|בבקשה\\s+ממך|בו(?:\\s+רגע)?|בואו|' +
     'אני\\s+רוצה(?:\\s+רגע)?|אני\\s+מבקש(?:\\s+ממך)?|' +
     'תוכל(?:\\s+בבקשה)?|אפשר(?:\\s+בבקשה)?|' +
-    'hey|hi|hello|yo|please|can\\s+you|could\\s+you' +
+    'עזור\\s+לי|תעזור\\s+לי|בוא(?:ו)?(?:\\s+נדבר(?:\\s+על)?)?|' +
+    'צריך(?:\\s+ל)?|יש\\s+לנו\\s+בעיה(?:\\s+חמורה)?(?:\\s+עם)?|' +
+    'יש\\s+מצב\\s+ש|תגיד\\s+לי|תסביר\\s+לי|' +
+    'hey|hi|hello|yo|please|can\\s+you|could\\s+you|help\\s+me(?:\\s+to)?' +
   ')\\s*[,.:;!?\\u2013\\u2014…]*\\s+',
   'i'
 );
@@ -46,13 +52,13 @@ function makeChatTitle(raw, max = TITLE_MAX) {
   if (!s) return TITLE_FALLBACK;
   const nl = s.indexOf('\n');
   if (nl >= 0) s = s.slice(0, nl).trim() || s;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     const next = s.replace(TITLE_LEAD_RE, '').trim();
     if (!next || next === s) break;
     s = next;
   }
-  const sent = s.match(/^[\s\S]{1,48}?[.!?…؟]/);
-  if (sent && sent[0].length <= limit + 4) {
+  const sent = s.match(/^[\s\S]{1,56}?[.!?…؟]/);
+  if (sent && sent[0].length <= limit + 6) {
     const clean = sent[0].replace(/[.!?…؟]+$/u, '').trim();
     if (clean.length >= 4) s = clean;
   } else {
@@ -62,6 +68,22 @@ function makeChatTitle(raw, max = TITLE_MAX) {
   s = clampWords(s, limit);
   return s || TITLE_FALLBACK;
 }
+function isDefaultTitle(title) {
+  const t = String(title || '').trim();
+  return !t || t === TITLE_DEFAULT || t === 'שיחה ללא כותרת';
+}
+/** מותר לכתוב כותרת אוטומטית רק על ברירת מחדל / היוריסטיקה ישנה — לא על שינוי ידני. */
+function canAutoSetTitle(currentTitle, firstUserText, titleSource) {
+  if (titleSource === 'user') return false;
+  if (titleSource === 'auto') return false;
+  if (isDefaultTitle(currentTitle)) return true;
+  if (firstUserText) {
+    const heur = makeChatTitle(firstUserText);
+    if (heur && String(currentTitle || '').trim() === heur) return true;
+  }
+  return false;
+}
+
 // ארבע ספרות רק כשיש שם משהו לראות: ‎$0.0000‎ בשיחה חדשה נקרא כמו תקלה בפורמט
 const fmtCost = (c) => { const n = Number(c) || 0; return '$' + n.toFixed(n > 0 && n < 0.01 ? 4 : 2); };
 const fmtTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n || 0);
@@ -711,7 +733,8 @@ function serializeConv(c, fromIndex) {
   const msgs = c.messages || [];
   const from = Math.max(0, Math.min(Number(fromIndex) || 0, msgs.length));
   return {
-    id: c.id, title: c.title, sessionId: c.sessionId, sessionAgent: c.sessionAgent || '', cwd: c.cwd || '', draft: c.draft || '',
+    id: c.id, title: c.title, titleSource: c.titleSource || undefined,
+    sessionId: c.sessionId, sessionAgent: c.sessionAgent || '', cwd: c.cwd || '', draft: c.draft || '',
     cost: c.cost || 0, ctx: c.ctx || null, createdAt: c.createdAt, updatedAt: c.updatedAt || c.createdAt,
     messages: from ? msgs.slice(from) : msgs,
     ...(from ? { fromIndex: from } : {}),
@@ -1045,7 +1068,7 @@ async function migrateLegacy() {
 
 function newConv() {
   const c = {
-    id: uid(), title: 'שיחה חדשה', sessionId: null, messages: [], cost: 0, ctx: null,
+    id: uid(), title: TITLE_DEFAULT, titleSource: 'default', sessionId: null, messages: [], cost: 0, ctx: null,
     cwd: (store.settings.cwd || ''), draft: '', createdAt: Date.now(), updatedAt: Date.now(),
     loaded: true, rev: 0,
   };
@@ -1888,6 +1911,7 @@ function onRemoteConvMeta(meta) {
   c.rev = meta.rev || 0;
   if (meta.mode) c.mode = meta.mode;
   c.title = meta.title || c.title;
+  if (meta.titleSource) c.titleSource = meta.titleSource;
   c.updatedAt = meta.updatedAt || c.updatedAt;
   c.cost = meta.cost || c.cost;
   c.ctx = meta.ctx || c.ctx;
@@ -2438,6 +2462,45 @@ async function rethemeMermaid() {
   for (const box of boxes) await paintMermaid(box, box.dataset.mermaid || '');
 }
 
+// ---------- כותרת נושא אוטומטית (Gemini-style) ----------
+/** אחרי חילופי user+assistant הראשונים — מבקשים תווית נושא מ־Haiku (או היוריסטיקה). */
+async function maybeRequestAutoTitle(conv) {
+  if (!conv || conv.anon || conv.mode === 'duet') return;
+  if (conv._titlePending) return;
+  const users = (conv.messages || []).filter((m) => m.role === 'user');
+  const assts = (conv.messages || []).filter((m) => m.role === 'assistant');
+  if (!users.length || !assts.length) return;
+  const firstUser = users[0].text || '';
+  if (!canAutoSetTitle(conv.title, firstUser, conv.titleSource)) return;
+  conv._titlePending = true;
+  const asstSnippet = assistantText(assts[0]).slice(0, 800);
+  let title = '';
+  let source = 'heuristic';
+  try {
+    const r = await fetch('/api/chat-title', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userText: firstUser, assistantText: asstSnippet, conversationId: conv.id }),
+    });
+    const j = r.ok ? await r.json().catch(() => null) : null;
+    if (j && j.ok && j.title) { title = String(j.title).trim(); source = j.source || 'model'; }
+  } catch {}
+  if (!title) { title = makeChatTitle(firstUser || ''); source = 'heuristic'; }
+  // המשתמש שינה שם בזמן שהבקשה הייתה באוויר — לא דורסים
+  if (!canAutoSetTitle(conv.title, firstUser, conv.titleSource)) {
+    conv._titlePending = false;
+    return;
+  }
+  // גם אם הכותרת לא השתנתה — מסמנים auto כדי לא לנסות שוב בכל תור
+  if (title && title !== conv.title) conv.title = title;
+  conv.titleSource = 'auto';
+  conv._titlePending = false;
+  markDirty(conv);
+  renderConvList();
+  if (conv.id === activeId) $('convTitle').textContent = conv.title;
+  dlog('chat-title', { id: conv.id, title: conv.title, source });
+}
+
 // ---------- סיום תור ----------
 function finalizeTurn(result) {
   const conv = turnConv();
@@ -2453,6 +2516,7 @@ function finalizeTurn(result) {
     for (const k in (result.modelUsage || {})) win = Math.max(win, result.modelUsage[k].contextWindow || 0);
     conv.ctx = { used, win, dur: result.duration_ms || 0 };
     save();
+    maybeRequestAutoTitle(conv);
   }
   live = null;
   streamOwnerId = null;
@@ -3095,9 +3159,8 @@ async function sendMessage(text) {
     clearComposer();
     return;
   }
-  // כותרת נגזרת מההודעה הראשונה. בצ'אט אנונימי היא הייתה מציגה את תוכן השיחה
-  // ברשימה הצדדית ובכותרת החלון — ולכן הכותרת שם נשארת קבועה וחסרת תוכן.
-  if (!conv.anon && conv.title === 'שיחה חדשה' && conv.messages.filter(m => m.role === 'user').length === 0) { conv.title = makeChatTitle(text || ''); }
+  // כותרת נושא נוצרת אחרי חילופי user+assistant (maybeRequestAutoTitle) —
+  // לא חיתוך ההודעה הראשונה. אנונימי נשאר עם כותרת קבועה חסרת תוכן.
   conv.updatedAt = Date.now();
   conv.cwd = $('cwd').value;
   conv.draft = '';
@@ -3390,7 +3453,7 @@ function startRename(c, item, titleEl) {
     const v = inp.value.trim();
     // כותרת של 400 תווים הופכת את הסרגל העליון ל־2–3 גליפים ב־360px.
     // השרת גוזר ל־200; כאן גוזרים קודם כדי שהמסך והדיסק לא יסתרו.
-    if (v) c.title = clamp(v, 80);
+    if (v) { c.title = clamp(v, 80); c.titleSource = 'user'; }
     markDirty(c); renderConvList();
     if (c.id === activeId) $('convTitle').textContent = c.title;
   };
@@ -3416,6 +3479,7 @@ function renameConvPrompt(c) {
   const t = v.trim();
   if (!t) return;
   c.title = clamp(t, 80);
+  c.titleSource = 'user';
   markDirty(c); renderConvList();
   if (c.id === activeId) $('convTitle').textContent = c.title;
   toast('השם עודכן');
@@ -4852,7 +4916,7 @@ function startNewChat() {
   if (!target) {
     // נוצרים כאן בלי להפעיל — switchConv מסנכרן תור/דואט/מכסה ונותן משוב
     target = {
-      id: uid(), title: 'שיחה חדשה', sessionId: null, messages: [], cost: 0, ctx: null,
+      id: uid(), title: TITLE_DEFAULT, titleSource: 'default', sessionId: null, messages: [], cost: 0, ctx: null,
       cwd: (store.settings.cwd || ''), draft: '', createdAt: Date.now(), updatedAt: Date.now(),
       loaded: true, rev: 0,
     };

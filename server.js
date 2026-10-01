@@ -38,7 +38,10 @@ const {
   isGodMode, withGod, parsePermissionModes, claudeCliPerm,
 } = require('./lib/perm-mode');
 const { inspectBash } = require('./lib/bash-guard');
-const { makeChatTitle } = require('./lib/chat-title');
+const {
+  makeChatTitle, buildTitlePrompt, titleFromMessagesResponse,
+  TITLE_MAX, TITLE_FALLBACK, TITLE_MODEL, TITLE_SOURCES,
+} = require('./lib/chat-title');
 const { resetReplaySince } = require('./lib/subscribe-replay');
 const {
   MAX_SCHEDULES, buildItem: buildScheduleItem, buildLimitResumeItem,
@@ -844,6 +847,72 @@ app.get('/api/files', (req, res) => {
   res.json({ files: out.slice(0, 60) });
 });
 
+// ---------- כותרת שיחה אוטומטית (Haiku / היוריסטיקה) ----------
+// אחרי חילופי המשתמש+עוזר הראשונים הלקוח מבקש תווית נושא קצרה בסגנון
+// Gemini Recents. Haiku דרך אותו OAuth של Claude Code; אם אין טוקן או שהקריאה
+// נכשלת — מחזירים makeChatTitle כגיבוי בלבד.
+function fetchGeneratedChatTitle(userText, assistantText) {
+  return new Promise((resolve) => {
+    const tok = readOauthToken();
+    if (!tok) return resolve(null);
+    const prompt = buildTitlePrompt(userText, assistantText);
+    const body = JSON.stringify({
+      model: TITLE_MODEL,
+      max_tokens: 64,
+      temperature: 0,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const req = https.request('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + tok,
+        'anthropic-version': '2023-06-01',
+        'anthropic-beta': 'oauth-2025-04-20',
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(body),
+      },
+    }, (x) => {
+      let d = '';
+      x.on('data', (c) => { d += c; });
+      x.on('end', () => {
+        if (x.statusCode < 200 || x.statusCode >= 300) {
+          dbg('chat-title.http', { status: x.statusCode, body: d.slice(0, 200) });
+          return resolve(null);
+        }
+        try {
+          const title = titleFromMessagesResponse(JSON.parse(d), TITLE_MAX);
+          resolve(title || null);
+        } catch (e) {
+          dbg('chat-title.parse', { err: String(e.message || e) });
+          resolve(null);
+        }
+      });
+    });
+    req.on('error', (e) => { dbg('chat-title.err', { err: String(e.message || e) }); resolve(null); });
+    req.setTimeout(12000, () => { req.destroy(); dbg('chat-title.timeout'); resolve(null); });
+    req.end(body);
+  });
+}
+app.post('/api/chat-title', express.json({ limit: '32kb' }), async (req, res) => {
+  try {
+    const userText = String((req.body && req.body.userText) || '').slice(0, 4000);
+    const assistantText = String((req.body && req.body.assistantText) || '').slice(0, 2000);
+    if (!userText.trim() && !assistantText.trim()) {
+      return res.json({ ok: true, title: TITLE_FALLBACK, source: 'heuristic' });
+    }
+    let title = null;
+    try { title = await fetchGeneratedChatTitle(userText, assistantText); } catch (e) {
+      dbg('chat-title.fail', { err: String(e.message || e) });
+    }
+    if (title) return res.json({ ok: true, title, source: 'model', model: TITLE_MODEL });
+    title = makeChatTitle(userText || assistantText, TITLE_MAX);
+    res.json({ ok: true, title, source: 'heuristic' });
+  } catch (e) {
+    console.error('[chat-title]', e.message);
+    res.status(500).json({ ok: false, error: String(e.message || e) });
+  }
+});
+
 // ---------- סשנים קיימים על הדיסק (להמשך עם --resume) ----------
 app.get('/api/sessions', (req, res) => {
   const root = resolveDirGlobal(req.query.cwd);
@@ -1249,9 +1318,11 @@ function sanitizeConv(c) {
     return { role: 'assistant', blocks, ...(m.model ? { model: String(m.model).slice(0, 120) } : {}), ...(m.awaiting ? { awaiting: true } : {}) };
   }).filter(Boolean);
   const now = Date.now();
+  const titleSource = TITLE_SOURCES.has(c.titleSource) ? c.titleSource : undefined;
   return {
     id: c.id,
     title: String(c.title || 'שיחה ללא כותרת').slice(0, 200),
+    ...(titleSource ? { titleSource } : {}),
     sessionId: c.sessionId || null,
     cwd: typeof c.cwd === 'string' ? c.cwd : '',
     draft: trimText(String(c.draft || ''), 20000),
