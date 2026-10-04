@@ -1077,23 +1077,69 @@ function listSessions(cwd) {
   return out.slice(0, 40);
 }
 
+/**
+ * שורה של ‎cursor-agent mcp list‎. ה-CLI מדפיס ‎`${id}: ${status}`‎, והסטטוס
+ * הוא אחת מ: ready, requires_authentication, loading, disabled,
+ * "not loaded (needs approval)", או ‎`Error: …`‎. ה-id יכול להכיל מקף,
+ * רווח, או נקודתיים (‎plugin:playwright:playwright‎). ‎`Error:`‎ עצמו מכיל
+ * נקודתיים, אז חותכים עליו לפני הנקודתיים האחרונות — אחרת השם נחתך או נזרק.
+ * שורה שאינה סטטוס מוכר אינה שרת.
+ */
+function parseCursorMcpLine(line) {
+  const errAt = line.search(/:\s*Error\b/i);
+  if (errAt > 0) {
+    const name = line.slice(0, errAt).trim();
+    const detail = line.slice(errAt).replace(/^:\s*/, '').trim();
+    if (name && detail) return { name, detail };
+  }
+  const m = line.match(/^(.*):\s+(\S.*)$/);
+  if (!m) return null;
+  const name = m[1].trim();
+  const detail = m[2].trim();
+  if (!name || !detail) return null;
+  if (!cursorStatusKnown(detail)) return null;
+  return { name, detail };
+}
+
+function cursorStatusKnown(detail) {
+  // "not loaded (needs approval)" נגמר בסוגר, אז גבול מילה אחריו לא תופס.
+  if (/^not loaded \(needs approval\)/i.test(detail)) return true;
+  if (/^(?:ready|requires_authentication|loading|disabled|connected|disconnected)\b/i.test(detail)) return true;
+  if (/^(?:✔|✓|✗|✘)/.test(detail)) return true;
+  return /error|fail|disconnect|pending|disabled/i.test(detail);
+}
+
+function cursorMcpFailed(detail) {
+  // כישלון לפני הצלחה: ‎Disconnected‎ מכיל את ‎connected‎.
+  return /fail|error|disconnect|✗|✘|disabled|pending|approval|requires_authentication|not loaded|loading/i.test(detail);
+}
+
+/** הפלט של ‎cursor-agent mcp list‎ → אותה צורה שהפאנל מצפה לה. */
+function parseCursorMcpList(stdout) {
+  const text = String(stdout || '').replace(/\x1b\[[0-9;]*m/g, '');
+  // "No MCP servers configured (expected in .cursor/mcp.json…)" היא הודעת
+  // מצב, לא שורת שרת — בלי הדילוג הזה היא הייתה מופיעה כשרת בשם "No".
+  if (/^\s*No MCP servers/i.test(text)) return [];
+  const out = [];
+  for (const raw of text.split('\n')) {
+    const row = parseCursorMcpLine(raw.trim());
+    if (!row) continue;
+    out.push({
+      name: row.name,
+      detail: row.detail,
+      status: cursorMcpFailed(row.detail) ? 'failed' : 'connected',
+      agent: 'cursor',
+    });
+  }
+  return out;
+}
+
 /** שרתי ה-MCP שמוגדרים ל-Cursor, באותו מבנה שבו מוצגים אלה של Claude. */
 function mcpList() {
   return new Promise((resolve) => {
     execFile(BIN, ['mcp', 'list'], { timeout: 15000 }, (err, stdout) => {
       if (err || !stdout) return resolve([]);
-      const out = [];
-      // "No MCP servers configured (expected in .cursor/mcp.json…)" היא הודעת
-      // מצב, לא שורת שרת — בלי הדילוג הזה היא הייתה מופיעה כשרת בשם "No".
-      if (/^\s*No MCP servers/i.test(stdout)) return resolve([]);
-      for (const line of String(stdout).split('\n')) {
-        const clean = line.replace(/\x1b\[[0-9;]*m/g, '').trim();
-        const m = clean.match(/^([\w.\-]+)\s*[:–-]\s*(.+)$/);
-        if (!m) continue;
-        const status = /fail|error|disconnect|✗/i.test(m[2]) ? 'failed' : 'connected';
-        out.push({ name: m[1], detail: m[2].trim(), status, agent: 'cursor' });
-      }
-      resolve(out);
+      resolve(parseCursorMcpList(stdout));
     });
   });
 }
@@ -1194,5 +1240,5 @@ module.exports = {
   fetchUsage, usageConnected,
   listSessions, mcpList, listCommands, allowRule,
   // ליחידות בדיקה
-  _internal: { parseModels, parseCursorUsage, sessionCookie, splitDiff, Translator, CursorChild, TOOLS, resultText, collapse, splitVariant, resolveModel, realIds: () => realIds },
+  _internal: { parseModels, parseCursorUsage, sessionCookie, splitDiff, Translator, CursorChild, TOOLS, resultText, collapse, splitVariant, resolveModel, parseCursorMcpList, realIds: () => realIds },
 };

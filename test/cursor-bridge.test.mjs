@@ -11,7 +11,7 @@ import { runner } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const cursor = require('../cursor-bridge.js');
-const { parseModels, parseCursorUsage, splitVariant, resolveModel, Translator, resultText, collapse } = cursor._internal;
+const { parseModels, parseCursorUsage, splitVariant, resolveModel, Translator, resultText, collapse, parseCursorMcpList } = cursor._internal;
 
 const t = runner('גשר Cursor');
 
@@ -186,6 +186,39 @@ t.section('שורות שבורות ואירועים לא מוכרים');
   tr.line('{"type":"מה זה"}');
   tr.line('');
   t.eq('כלום לא נפלט וכלום לא קרס', out.length, 0);
+}
+
+t.section('פענוח הפלט של cursor mcp list');
+{
+  const out = parseCursorMcpList([
+    'blender: ready',
+    'unityMCP: Error: Connection failed',
+    'my-server: ready',
+    'claude.ai Claude Docs: ready',
+    'plugin:playwright:playwright: \x1b[32mready\x1b[39m',
+    'needs-auth: requires_authentication',
+    'paused: disabled',
+    'hold: not loaded (needs approval)',
+    'still: loading',
+    'down: Disconnected',
+    'Note: this is not a server',
+  ].join('\n'));
+  const by = Object.fromEntries(out.map((s) => [s.name, s]));
+  t.eq('השמות, כולל מקף רווח ונקודתיים', out.map((s) => s.name), [
+    'blender', 'unityMCP', 'my-server', 'claude.ai Claude Docs',
+    'plugin:playwright:playwright', 'needs-auth', 'paused', 'hold', 'still', 'down',
+  ]);
+  t.eq('ready מחובר', by.blender.status, 'connected');
+  t.eq('Error נשמר במלואו ואינו מחובר', [by.unityMCP.detail, by.unityMCP.status], ['Error: Connection failed', 'failed']);
+  t.eq('שם עם נקודתיים לא נחתך', by['plugin:playwright:playwright'].status, 'connected');
+  t.eq('Disabled אינו מחובר', by.paused.status, 'failed');
+  t.eq('ממתין לאישור אינו מחובר', [by.hold.detail, by.hold.status], ['not loaded (needs approval)', 'failed']);
+  t.eq('אימות וטעינה אינם מחוברים', [by['needs-auth'].status, by.still.status], ['failed', 'failed']);
+  // Disconnected מכיל את connected — כישלון קודם
+  t.eq('Disconnected אינו מחובר', by.down.status, 'failed');
+  t.eq('משפט עם נקודתיים אינו שרת', out.some((s) => s.name === 'Note'), false);
+  t.eq('הודעת "אין שרתים" אינה שרת בשם No', parseCursorMcpList('No MCP servers configured (expected in .cursor/mcp.json or ~/.cursor/mcp.json)'), []);
+  t.eq('פלט ריק', parseCursorMcpList(''), []);
 }
 
 t.done();
