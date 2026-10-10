@@ -682,4 +682,15 @@ t.section('מסגרת נעה + עצירה בכפתור שליחה');
   t.ok('working לא כרטיס אקצנט ענק', !/\.working\s*\{[^}]*linear-gradient\(120deg,\s*var\(--accent\)/.test(css));
 }
 
+t.section('מכשיר על שיחה אחרת אינו נעול');
+{
+  t.ok('אין חסימת שליחה בגלל תור בשיחה אחרת', !/עצור את התשובה בשיחה הפעילה/.test(app));
+  const sw = slice('async function switchConv(', 'function deleteConv(');
+  t.ok('מעבר משחרר את מסך השיחה הקודמת', /releaseForeignRun\(id\)/.test(sw));
+  t.ok('שחרור לא מציג «הסתיים»', /park:\s*true/.test(slice('function setBusy(', 'function releaseForeignRun(')) || /opts\.park/.test(app));
+  t.ok('כל מכשיר זוכר את השיחה שלו', /sol\.deviceActiveId/.test(app) && /fromHere/.test(slice('async function loadStoreFromServer(', 'function ensureLoaded(')));
+  t.ok('מעבר לא יורש תצוגה בלבד', /isPrimary = true/.test(slice('function subscribeActive(', 'function handleServer(')));
+  t.ok('בוררי השיחה נשמרים עליה', /permissionMode: c\.permissionMode/.test(app));
+}
+
 t.done();

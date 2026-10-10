@@ -4,7 +4,7 @@
    לכן: רשת קודם תמיד, והמטמון הוא רק רשת ביטחון לקליפה (HTML/CSS/JS) כדי
    שמסך ריק לא יקפוץ בשנייה שבה ה-Wi-Fi מתחלף לסלולר.
    קריאות API ו-WebSocket לא נכנסות למטמון לעולם. */
-const CACHE = 'rtl-claude-shell-v81';
+const CACHE = 'sol-shell-v82';
 const SHELL = ['/', '/index.html', '/app.js', '/style.css', '/icon.svg'];
 
 self.addEventListener('install', (e) => {
@@ -29,7 +29,7 @@ self.addEventListener('activate', (e) => {
    בשביל הנתיב הזה. מה שהתקבל יושב ב-Cache Storage עד שהדף נפתח ולוקח אותו,
    כי ‎303‎ אל הדף הוא ניווט חדש ואי-אפשר לצרף אליו גוף.
    ‎/share‎ אינו נתיב אמיתי בשרת: הוא קיים אך ורק כאן. */
-const SHARE_CACHE = 'rtl-claude-share';
+const SHARE_CACHE = 'sol-share';
 const SHARE_MAX_FILES = 6;
 
 async function takeShare(request) {

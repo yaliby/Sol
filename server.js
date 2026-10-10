@@ -38,6 +38,8 @@ const {
   isGodMode, withGod, parsePermissionModes, claudeCliPerm,
 } = require('./lib/perm-mode');
 const { inspectBash } = require('./lib/bash-guard');
+const procTree = require('./lib/proc-tree');
+const { createMediaStore } = require('./lib/media');
 const {
   makeChatTitle, buildTitlePrompt, titleFromMessagesResponse,
   TITLE_MAX, TITLE_FALLBACK, TITLE_MODEL, TITLE_SOURCES,
@@ -58,9 +60,27 @@ const {
   mergeLimitSignal, classifyFromSignal, normalizeLimitSignal,
 } = require('./lib/limit-detect');
 
+// שם Sol על הדיסק. תיקייה ישנה בשם rtl-claude עוברת לכאן פעם אחת, בעלייה,
+// כדי שהשיחות והיומן לא יישארו מאחורי השם הקודם. אם היעד כבר קיים — לא נוגעים.
+function adoptLegacy(nextPath, legacyPath) {
+  try {
+    if (!fs.existsSync(nextPath) && fs.existsSync(legacyPath)) {
+      fs.mkdirSync(path.dirname(nextPath), { recursive: true });
+      fs.renameSync(legacyPath, nextPath);
+    }
+  } catch (e) {
+    console.warn('[sol] העברת ' + legacyPath + ' נכשלה:', e.message);
+  }
+}
+const STORE_DIR = path.join(os.homedir(), '.claude', 'sol');
+adoptLegacy(STORE_DIR, path.join(os.homedir(), '.claude', 'rtl-claude'));
+adoptLegacy(path.join(STORE_DIR, 'sol.log'), path.join(STORE_DIR, 'rtl-claude.log'));
+adoptLegacy(path.join(STORE_DIR, 'sol.log.1'), path.join(STORE_DIR, 'rtl-claude.log.1'));
+adoptLegacy(path.join(os.homedir(), '.sol'), path.join(os.homedir(), '.rtl-claude'));
+
 // הגדרות הספק המקומי נשמרות בדיסק, נפרדות מ-.env — כדי שאפשר יהיה לשנות
 // כתובת/טמפרטורה מהממשק בלי לערוך קובץ ולהפעיל מחדש.
-const LOCAL_CFG_FILE = path.join(os.homedir(), '.claude', 'rtl-claude', 'local-provider.json');
+const LOCAL_CFG_FILE = path.join(STORE_DIR, 'local-provider.json');
 function readLocalCfg() {
   try {
     const j = JSON.parse(fs.readFileSync(LOCAL_CFG_FILE, 'utf8'));
@@ -238,7 +258,7 @@ const FALLBACK_MODELS = [
   { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', efforts: ['low', 'medium', 'high', 'max'] },
   { id: 'claude-haiku-4-5-20251001', name: 'Claude Haiku 4.5', efforts: [] },
 ];
-const MODELS_CACHE_FILE = path.join(os.homedir(), '.claude', 'rtl-claude', 'models-cache.json');
+const MODELS_CACHE_FILE = path.join(STORE_DIR, 'models-cache.json');
 function loadModelsCache() {
   try {
     const j = JSON.parse(fs.readFileSync(MODELS_CACHE_FILE, 'utf8'));
@@ -472,7 +492,7 @@ function fetchUsage() {
 }
 // מטמון מכסה: נשמר גם לדיסק כדי שהחלון יציג נתונים תמיד — גם אחרי הפעלה מחדש
 // של השרת וגם כשה-endpoint מחזיר 429/שגיאה (לעולם לא דורסים נתון תקין קיים).
-const USAGE_CACHE_FILE = path.join(os.tmpdir(), 'rtl-claude-usage.json');
+const USAGE_CACHE_FILE = path.join(os.tmpdir(), 'sol-usage.json');
 function loadUsageCache() { try { return JSON.parse(fs.readFileSync(USAGE_CACHE_FILE, 'utf8')); } catch { return null; } }
 function saveUsageCache(data) { try { fs.writeFileSync(USAGE_CACHE_FILE, JSON.stringify(data)); } catch {} }
 let usageCache = { t: 0, lastTry: 0, data: loadUsageCache() };
@@ -511,7 +531,7 @@ app.get('/api/usage', async (req, res) => {
    באותו קוד. השדה שמבדיל ביניהן הוא `connected`: בלעדיו אי-אפשר להבחין בין
    "אין תוכנית Cursor" לבין "יש, אבל הדשבורד לא ענה עכשיו", ועל ההבדל הזה
    נשענת ההודעה שמוצגת בחלון הצף. */
-const CURSOR_USAGE_CACHE_FILE = path.join(os.tmpdir(), 'rtl-claude-cursor-usage.json');
+const CURSOR_USAGE_CACHE_FILE = path.join(os.tmpdir(), 'sol-cursor-usage.json');
 function loadCursorUsageCache() { try { return JSON.parse(fs.readFileSync(CURSOR_USAGE_CACHE_FILE, 'utf8')); } catch { return null; } }
 function saveCursorUsageCache(data) { try { fs.writeFileSync(CURSOR_USAGE_CACHE_FILE, JSON.stringify(data)); } catch {} }
 let cursorUsageCache = { t: 0, lastTry: 0, data: loadCursorUsageCache() };
@@ -739,7 +759,10 @@ app.get('/api/config', async (req, res) => {
 // ---------- העלאת תמונות (נשמרות זמנית ב-temp ומנוקות אוטומטית) ----------
 // תמונה שהודבקה/הועלתה מהדפדפן אין לה נתיב אמיתי על הדיסק, לכן נשמור עותק זמני
 // שה-CLI יוכל לקרוא ממנו — והוא יימחק אוטומטית אחרי TTL.
-const UPLOAD_DIR = path.join(os.tmpdir(), 'rtl-claude-uploads');
+const UPLOAD_DIR = path.join(os.tmpdir(), 'sol-uploads');
+// עותק שנשאר עם השיחה. תיקיית ה-temp למעלה נמחקת אחרי שש שעות; בלי העותק
+// הזה התמונה נעלמת מהבועה אחרי רענון.
+const media = createMediaStore(path.join(STORE_DIR, 'media'));
 try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch {}
 const UPLOAD_TTL_MS = 6 * 60 * 60 * 1000; // 6 שעות
 function cleanupUploads() {
@@ -774,8 +797,19 @@ app.post('/api/upload', express.json({ limit: '30mb' }), (req, res) => {
     const fname = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${base}.${ext}`;
     const full = path.join(UPLOAD_DIR, fname);
     fs.writeFileSync(full, buf);
-    res.json({ ok: true, path: full, name: `${base}.${ext}` });
+    const saved = media.saveBuffer(buf, mime);
+    res.json({ ok: true, path: full, name: `${base}.${ext}`, ...(saved ? { id: saved.id, media: saved.media } : {}) });
   } catch (e) { res.status(500).json({ ok: false, error: String((e && e.message) || e) }); }
+});
+
+app.get('/api/media/:id', (req, res) => {
+  const file = media.open(req.params.id);
+  if (!file) return res.status(404).end();
+  res.set('Cache-Control', 'private, max-age=31536000, immutable');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.type(file.media);
+  fs.createReadStream(file.path).pipe(res);
 });
 
 /* ‎/share‎ שייך ל-Service Worker ולא לשרת: ‎share_target‎ שולח לכאן POST
@@ -798,7 +832,7 @@ app.all('/share', (req, res) => res.redirect(303, '/'));
    הטקסט עצמו הוא מה שמוצג בשדה בממשק, ולכן הוא עברית ולא סימן טכני. הוא חייב
    להיות זהה לקבוע NO_DIR שבצד הלקוח. */
 const NO_DIR = '(ללא תיקייה)';
-const NO_DIR_PATH = path.join(os.homedir(), '.rtl-claude', 'chat');
+const NO_DIR_PATH = path.join(os.homedir(), '.sol', 'chat');
 const isNoDir = (d) => typeof d === 'string' && d.trim() === NO_DIR;
 function noDirPath() {
   try { fs.mkdirSync(NO_DIR_PATH, { recursive: true }); } catch {}
@@ -997,9 +1031,9 @@ app.post('/api/fork', express.json({ limit: '1mb' }), (req, res) => {
 });
 
 // ---------- התור האחרון כפי שהוא בקובץ הסשן של Claude ----------
-// התמליל של rtl-claude נבנה בדפדפן מזרם האירועים, ומשם נכתב לדיסק. כשהזרם
+// התמליל של Sol נבנה בדפדפן מזרם האירועים, ומשם נכתב לדיסק. כשהזרם
 // נקטע באמצע תשובה (השרת ירד, הרשת נפלה, הטלפון נרדם) — מה שנכתב קטוע, ולכן
-// השוואה של המסך מול הדיסק של rtl-claude לא מגלה דבר: שניהם קטועים בדיוק
+// השוואה של המסך מול הדיסק של Sol לא מגלה דבר: שניהם קטועים בדיוק
 // באותו מקום. ה-CLI לעומת זאת כותב את התור המלא לקובץ הסשן שלו, וזה מקור
 // האמת היחיד שלא עבר דרך הדפדפן. עליו נשען הקרוס־צ'ק כשהוא נשאל ידנית.
 //
@@ -1080,9 +1114,8 @@ app.get('/api/session-tail', (req, res) => {
 // ---------- אחסון שיחות בדיסק ----------
 // עד כה ההיסטוריה נשמרה כמחרוזת אחת ב-localStorage. המכסה (~5MB) התמלאה,
 // ה-setItem נכשל בשקט (catch ריק) — ומאותו רגע שום שיחה לא נשמרה יותר.
-// עכשיו כל שיחה היא קובץ JSON נפרד תחת ~/.claude/rtl-claude/conversations,
+// עכשיו כל שיחה היא קובץ JSON נפרד תחת ~/.claude/sol/conversations,
 // נכתב אטומית (tmp + rename) כך שקריסה באמצע כתיבה לא משחיתה קובץ קיים.
-const STORE_DIR = path.join(os.homedir(), '.claude', 'rtl-claude');
 const CONV_DIR = path.join(STORE_DIR, 'conversations');
 const SETTINGS_FILE = path.join(STORE_DIR, 'settings.json');
 try { fs.mkdirSync(CONV_DIR, { recursive: true }); } catch (e) { console.error('[store] יצירת תיקיית האחסון נכשלה:', e.message); }
@@ -1116,10 +1149,10 @@ const isAnonId = (id) => typeof id === 'string' && id.startsWith(ANON_PREFIX);
    כמעט תמיד בטלפון, ושם אין קונסולה לפתוח ואין stderr לקרוא. לכן הכול נאסף
    לקובץ אחד: מה שהשרת רואה, ומה שהדפדפן מדווח דרך /api/client-log, באותו
    סדר זמנים. בלי זה העדות היחידה על בדיקה שנכשלה היא toast שנעלם אחרי שנייה.
-   הקובץ נשאר גם אחרי אתחול (בניגוד ל-/tmp/rtl-claude.log של launch.sh), ונקרא
+   הקובץ נשאר גם אחרי אתחול (בניגוד ל-/tmp/sol.log של launch.sh), ונקרא
    מהטלפון עצמו דרך /api/logs.
    ========================================================================== */
-const LOG_FILE = path.join(STORE_DIR, 'rtl-claude.log');
+const LOG_FILE = path.join(STORE_DIR, 'sol.log');
 const LOG_ROTATE_BYTES = 4 * 1024 * 1024;
 let logBytes = 0;
 try { logBytes = fs.statSync(LOG_FILE).size; } catch {}
@@ -1201,7 +1234,7 @@ for (const level of ['log', 'warn', 'error']) {
     if (text) logLine(logStamp() + ' [' + level + '] ' + text);
   };
 }
-logLine('\n=== rtl-claude עלה ' + new Date().toString() + ' pid=' + process.pid + ' ===');
+logLine('\n=== Sol עלה ' + new Date().toString() + ' pid=' + process.pid + ' ===');
 process.on('uncaughtException', (e) => { dbg('fatal.uncaught', e); throw e; });
 process.on('unhandledRejection', (e) => dbg('fatal.reject', e));
 
@@ -1256,6 +1289,26 @@ function trimToolInput(input) {
   }
   return out;
 }
+/** תמונה שנשמרת בשיחה: רק מזהה הקובץ, לא ה-base64. */
+function sanitizeStoredImage(img) {
+  if (!img || typeof img !== 'object' || !media.isId(img.id)) return null;
+  const mediaType = typeof img.media === 'string' && img.media.startsWith('image/') ? img.media.slice(0, 80) : '';
+  const name = typeof img.name === 'string' ? img.name.slice(0, 180) : '';
+  return { id: img.id, ...(mediaType ? { media: mediaType } : {}), ...(name ? { name } : {}) };
+}
+function sanitizeAtt(a) {
+  if (!a || typeof a !== 'object') return null;
+  const img = sanitizeStoredImage(a);
+  const name = String(a.name || 'תמונה').slice(0, 180);
+  const filePath = String(a.path || '').slice(0, 500);
+  return {
+    kind: a.kind === 'disk' ? 'disk' : 'temp',
+    name: name || 'תמונה',
+    path: filePath,
+    ...(typeof a.media === 'string' && a.media.startsWith('image/') ? { media: a.media.slice(0, 80) } : {}),
+    ...(img ? { id: img.id } : {}),
+  };
+}
 /** מנרמל וגוזם שיחה נכנסת לפני כתיבה לדיסק. */
 function sanitizeConv(c) {
   if (!c || typeof c !== 'object' || !VALID_ID.test(String(c.id || ''))) return null;
@@ -1265,13 +1318,20 @@ function sanitizeConv(c) {
       return {
         role: 'user',
         text: trimText(String(m.text || ''), MAX_BLOCK_TEXT),
-        ...(Array.isArray(m.atts) && m.atts.length ? { atts: m.atts.slice(0, 20) } : {}),
+        ...((() => {
+          const atts = (Array.isArray(m.atts) ? m.atts : []).map(sanitizeAtt).filter(Boolean).slice(0, 20);
+          return atts.length ? { atts } : {};
+        })()),
       };
     }
     if (m.role !== 'assistant') return null;
     const blocks = (Array.isArray(m.blocks) ? m.blocks : []).map((b) => {
       if (!b || typeof b !== 'object') return null;
       if (b.type === 'text') return { type: 'text', text: trimText(String(b.text || ''), MAX_BLOCK_TEXT) };
+      if (b.type === 'image') {
+        const img = sanitizeStoredImage(b);
+        return img ? { type: 'image', ...img } : null;
+      }
       // tokens נשמר כי בחשיבה מוצפנת (תוכן ריק) זה כל מה שיש להציג
       if (b.type === 'thinking') return { type: 'thinking', text: trimText(String(b.text || ''), MAX_BLOCK_TEXT), tokens: Number(b.tokens) || 0 };
       if (b.type === 'tool') {
@@ -1289,6 +1349,10 @@ function sanitizeConv(c) {
               mode: String(b.rejected.mode || '').slice(0, 40),
             },
           } : {}),
+          ...((() => {
+            const images = (Array.isArray(b.images) ? b.images : []).map(sanitizeStoredImage).filter(Boolean).slice(0, 12);
+            return images.length ? { images } : {};
+          })()),
         };
       }
       // כרטיס שאלה/הרשאה — נשמר כדי שהתשובה שנתת תישאר בתמליל
@@ -1329,6 +1393,11 @@ function sanitizeConv(c) {
     sessionId: c.sessionId || null,
     cwd: typeof c.cwd === 'string' ? c.cwd : '',
     draft: trimText(String(c.draft || ''), 20000),
+    // הבוררים שייכים לשיחה. בלי זה החלפת מודל במכשיר אחד נשמרת כהגדרה גלובלית
+    // וצצה בשיחה אחרת שפתוחה במכשיר השני.
+    ...(typeof c.model === 'string' && c.model ? { model: String(c.model).slice(0, 120) } : {}),
+    ...(typeof c.effort === 'string' && c.effort ? { effort: String(c.effort).slice(0, 20) } : {}),
+    ...(typeof c.permissionMode === 'string' && c.permissionMode ? { permissionMode: String(c.permissionMode).slice(0, 40) } : {}),
     cost: typeof c.cost === 'number' ? c.cost : 0,
     ctx: c.ctx && typeof c.ctx === 'object' ? c.ctx : null,
     createdAt: Number(c.createdAt) || now,
@@ -2089,7 +2158,7 @@ try {
 } catch (e) {
   // הדפדפן מאמת SAN, לא CN: תעודה בלי subjectAltName נדחית גם אחרי "המשך בכל זאת",
   // ולכן הפקודה כאן מזריקה את כתובת ה-LAN הנוכחית לתוך התעודה.
-  console.log('⚠️ לא הצליח לטעון HTTPS:', e.message, `\n→ הרץ: mkdir -p certs && openssl req -x509 -newkey rsa:2048 -nodes -days 397 -out certs/cert.pem -keyout certs/key.pem -subj "/CN=rtl-claude" -addext "subjectAltName=IP:${lanAddress() || '127.0.0.1'},IP:127.0.0.1,DNS:localhost,DNS:${os.hostname()}" -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature,keyEncipherment" -addext "extendedKeyUsage=serverAuth"`);
+  console.log('⚠️ לא הצליח לטעון HTTPS:', e.message, `\n→ הרץ: mkdir -p certs && openssl req -x509 -newkey rsa:2048 -nodes -days 397 -out certs/cert.pem -keyout certs/key.pem -subj "/CN=sol" -addext "subjectAltName=IP:${lanAddress() || '127.0.0.1'},IP:127.0.0.1,DNS:localhost,DNS:${os.hostname()}" -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature,keyEncipherment" -addext "extendedKeyUsage=serverAuth"`);
   server = http.createServer(app);
 }
 const wss = new WebSocketServer({ server });
@@ -2554,6 +2623,15 @@ function emit(s, frame) {
     if (ws.bufferedAmount > WS_HIGH_WATER) { startLag(ws, s, out.seq); continue; }
     try { ws.send(raw); } catch {}
   }
+}
+/**
+ * אירוע מה-CLI אל המסכים.
+ * תמונות נשמרות כקובץ וה-base64 לא נכנס ליומן — שיחה אנונימית לא נוגעת בדיסק,
+ * והתמונה נשארת רק בזיכרון של החלון הפתוח.
+ */
+function emitCliEvent(s, evt) {
+  if (evt && !s.anon) media.spillEvent(evt);
+  emit(s, { kind: 'event', evt });
 }
 /** הודעת שירות למנוי יחיד — לא נכנסת ליומן ולא תופסת seq. */
 function sendTo(ws, obj) {
@@ -3034,7 +3112,7 @@ function onCliResult(s, evt) {
 
   // סדר חשוב: קודם האירוע עצמו (הקליינט מסיים את התור עליו), ורק אחריו
   // דגל הסיום. הפוך מזה, הקליינט היה מקבל "לא עסוק" לפני שהתור נסגר.
-  emit(s, { kind: 'event', evt });
+  emitCliEvent(s, evt);
   const produced = s.turnProduced;
   s.retry = null;
   setRunning(s, false);
@@ -3067,6 +3145,83 @@ function reapIdle(force) {
   }
 }
 setInterval(() => reapIdle(false), 60 * 1000).unref?.();
+
+/* תהליכי הילד של כל סשן חי. ה-PID מגיע רק מתהליך שהשרת עצמו הקים — אין כאן
+   פרמטר מהלקוח, ולכן אי אפשר לבקש עץ של תהליך זר. מעטפות npm/sh מקופלות
+   ב-lib/proc-tree; כאן רק מוודאים שהשורש עדיין הסוכן שהקמנו (PID ממוחזר
+   היה מציג עץ של מישהו אחר) ומעשירים סוכן-משנה בשם שה-CLI רשם לו. */
+function sessionLooksLike(root, agent) {
+  if (!root) return false;
+  const bin = String((root.argv && root.argv[0]) || root.comm || '').split('/').pop();
+  const comm = root.comm || '';
+  if (agent === 'cursor') return /cursor-agent|^node$/.test(bin) || /cursor/.test(comm);
+  return bin === 'claude' || comm === 'claude';
+}
+
+function childSessionNote(pid) {
+  try {
+    const e = JSON.parse(fs.readFileSync(path.join(CLAUDE_SESSIONS_DIR, String(pid) + '.json'), 'utf8'));
+    return { name: e.name || '', status: e.status || '', kind: e.kind || '' };
+  } catch { return null; }
+}
+
+function liveProcessReport() {
+  const out = [];
+  for (const s of sessions.values()) {
+    const pid = s.child && Number(s.child.pid);
+    if (!pid) continue;
+    const root = procTree.readProc(pid);
+    if (!sessionLooksLike(root, s.cliAgent || 'claude')) continue;
+    const tree = procTree.listChildren(pid, { annotate: childSessionNote });
+    if (!tree.alive) continue;
+    let title = '';
+    if (!s.anon) {
+      try {
+        const meta = convMetaCached(s.id);
+        title = (meta && meta.title) || '';
+      } catch { /* הכותרת תישאר ריקה והלקוח ישלים מהרשימה שלו */ }
+    }
+    out.push({
+      convId: s.id,
+      title,
+      anon: !!s.anon,
+      cwd: s.workdir || '',
+      model: s.liveModel || '',
+      agent: s.cliAgent || 'claude',
+      running: !!s.running,
+      alive: true,
+      pid,
+      children: tree.children,
+      truncated: !!tree.truncated,
+    });
+  }
+  out.sort((a, b) => Number(b.running) - Number(a.running) || (b.children.length - a.children.length));
+  return { max: MAX_LIVE_SESSIONS, sessions: out };
+}
+
+/* ניהול תהליך ילד מתוך השיחה. הבקשה מזהה שיחה + PID, ומותר לפעול רק על PID
+   שמופיע ברגע זה בעץ של אותו סשן (אותו עץ שהלקוח רואה) — לא על תהליך שרירותי. */
+const PROC_SIGNALS = { stop: 'SIGTERM', kill: 'SIGKILL', pause: 'SIGSTOP', resume: 'SIGCONT' };
+app.post('/api/procs/signal', express.json({ limit: '2kb' }), (req, res) => {
+  const body = req.body || {};
+  const sig = PROC_SIGNALS[String(body.action || '')];
+  const pid = Number(body.pid);
+  if (!sig || !Number.isInteger(pid) || pid <= 1) return res.status(400).json({ error: 'בקשה לא תקינה' });
+  const s = sessions.get(String(body.convId || ''));
+  const rootPid = s && s.child && Number(s.child.pid);
+  if (!rootPid) return res.status(404).json({ error: 'לשיחה אין סשן חי' });
+  const tree = procTree.listChildren(rootPid, { annotate: childSessionNote });
+  if (!tree.children.some((c) => c.pid === pid)) return res.status(404).json({ error: 'התהליך כבר לא רץ' });
+  try { process.kill(pid, sig); }
+  catch (e) { return res.status(500).json({ error: 'לא ניתן לשלוח אות: ' + String((e && e.message) || e) }); }
+  dbg('procs.signal', { convId: s.id, pid, sig });
+  res.json({ ok: true, pid, action: body.action });
+});
+
+app.get('/api/procs', (req, res) => {
+  try { res.json(liveProcessReport()); }
+  catch (e) { res.status(500).json({ error: String((e && e.message) || e), max: MAX_LIVE_SESSIONS, sessions: [] }); }
+});
 
 /* ==========================================================================
    עצירה באמצע תשובה — זיהוי, דיווח ותיעוד
@@ -3497,7 +3652,7 @@ function startChild(s, opts) {
         continue;
       }
 
-      emit(s, { kind: 'event', evt });
+      emitCliEvent(s, evt);
     }
   });
 

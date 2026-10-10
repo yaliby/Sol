@@ -23,9 +23,9 @@ const ctx = {
   solPid: 4242,
   solPgid: 4242,
   solPorts: [4173, 4174],
-  solRoot: '/home/user/rtl-claude',
-  solScript: '/home/user/rtl-claude/server.js',
-  commandLine: 'node /home/user/rtl-claude/server.js',
+  solRoot: '/home/user/Sol',
+  solScript: '/home/user/Sol/server.js',
+  commandLine: 'node /home/user/Sol/server.js',
   home: '/home/user',
   names: ['node', 'npm', 'server.js', 'rtl-claude', 'sol'],
 };
@@ -64,10 +64,10 @@ t.section('נדחה: הורג את Sol');
   denied('lsof -ti:4174 | xargs kill');
   denied('kill -9 $(lsof -t -i:4173)');
   denied('npx kill-port 4173');
-  denied('rm -rf /home/user/rtl-claude');
-  denied('rm -rf /home/user/rtl-claude/');
-  denied('rm -rf /home/user/rtl-claude/server.js');
-  denied('rm -rf ~/rtl-claude');
+  denied('rm -rf /home/user/Sol');
+  denied('rm -rf /home/user/Sol/');
+  denied('rm -rf /home/user/Sol/server.js');
+  denied('rm -rf ~/Sol');
 }
 
 t.section('מותר: הריגה ממוקדת של משהו אחר, ופקודה רגילה');
@@ -375,7 +375,7 @@ async function runGod(conn, command) {
   await okm.close();
 
   await sleep(150);
-  const log = fs.readFileSync(path.join(HOME, '.claude', 'rtl-claude', 'rtl-claude.log'), 'utf8');
+  const log = fs.readFileSync(path.join(HOME, '.claude', 'sol', 'sol.log'), 'utf8');
   t.ok('היומן: god.deny', /god\.deny/.test(log));
   t.ok('היומן: bash.guard', /bash\.guard/.test(log));
   t.ok('היומן: bash.guard על המסלול הידני', /bash\.guard[^\n]*"via":"user"/.test(log));

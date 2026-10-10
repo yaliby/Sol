@@ -89,7 +89,7 @@ for (let k = 0; k < 100 && !up; k++) {
 }
 if (!up) { console.error('השרת לא עלה:\n' + srvOut); cleanup(); process.exit(1); }
 
-const CONV_DIR = path.join(HOME, '.claude', 'rtl-claude', 'conversations');
+const CONV_DIR = path.join(HOME, '.claude', 'sol', 'conversations');
 const conv = (over = {}) => ({
   id: 'sim1', title: 'שיחת בדיקה', cwd: '/tmp', draft: '',
   messages: [{ role: 'user', text: 'שלום לך' }, { role: 'assistant', blocks: [{ type: 'text', text: 'שלום גם לך' }] }],
@@ -102,7 +102,7 @@ t.section('עלייה נקייה');
   const { data } = await j('GET', '/api/store');
   t.eq('מתחילים בלי שיחות', data.conversations.length, 0);
   t.eq('תיקיית האחסון היא הזמנית', data.dir, CONV_DIR);
-  t.ok('לא נגע בבית האמיתי', !fs.existsSync(path.join(os.homedir(), '.claude', 'rtl-claude', 'conversations', 'sim1.json')));
+  t.ok('לא נגע בבית האמיתי', !fs.existsSync(path.join(os.homedir(), '.claude', 'sol', 'conversations', 'sim1.json')));
 }
 
 // ---------------------------------------------------------------------------
@@ -309,6 +309,23 @@ t.section('קוד קישור דרך המסלולים בשרת');
 }
 
 // ---------------------------------------------------------------------------
+t.section('בוררי שיחה נשמרים עם השיחה');
+{
+  let r = await j('PUT', '/api/conversations/simctl', conv({
+    id: 'simctl', model: 'opus-test', effort: 'high', permissionMode: 'plan',
+  }));
+  t.eq('נשמרה', r.status, 200);
+  t.eq('המודל בתקציר', r.data.meta.model, 'opus-test');
+  r = await j('GET', '/api/conversations/simctl');
+  t.eq('המודל בגוף', r.data.conversation.model, 'opus-test');
+  t.eq('המאמץ', r.data.conversation.effort, 'high');
+  t.eq('מצב ההרשאה', r.data.conversation.permissionMode, 'plan');
+  r = await j('PUT', '/api/conversations/simctl2', conv({ id: 'simctl2', model: '', effort: '', permissionMode: '' }));
+  t.eq('ברירת מחדל נשמרת בלי המפתחות', r.status, 200);
+  t.eq('בלי מודל ריק', r.data.meta.model, undefined);
+  t.eq('בלי מאמץ ריק', r.data.meta.effort, undefined);
+}
+
 t.section('הקליפה מוגשת');
 {
   for (const [url, re] of [['/', /<html/i], ['/app.js', /function/], ['/style.css', /composer/], ['/sw.js', /CACHE/]]) {

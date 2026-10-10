@@ -5,13 +5,13 @@
 # קיבוץ לשורת המשימות (KDE/Plasma + Brave Flatpak):
 # ב-Wayland Flatpak נועל את app_id לשם הדפדפן → החלון נדבק לאייקון Brave.
 # לכן: (1) פרופיל נפרד + --app (2) ניסיון X11 עם XAUTHORITY, ואם נכשל — Wayland
-# (3) כלל KWin שמכריח desktopfile=rtl-claude לפי כותרת "ממשק עברית".
+# (3) כלל KWin שמכריח desktopfile=sol לפי כותרת "ממשק עברית".
 set -u
-DIR="/home/yali/Downloads/Progects/rtl-claude"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PORT="${PORT:-4173}"
 URL="http://localhost:${PORT}"
-APP_CLASS="rtl-claude"
-LOG="/tmp/rtl-claude-launch.log"
+APP_CLASS="sol"
+LOG="/tmp/sol-launch.log"
 RULE_ID="a7c3e91b-rtl1-4c0d-9e2a-claude0rtl001"
 cd "$DIR" || exit 1
 : >"$LOG"
@@ -55,9 +55,9 @@ start_server() {
   # setsid — בלעדיו השרת יורש את קבוצת התהליכים של המפעיל ונהרג יחד איתה
   # (למשל כשמריצים את הסקריפט מטרמינל שנסגר).
   if command -v setsid >/dev/null 2>&1; then
-    setsid npm start >/tmp/rtl-claude.log 2>&1 </dev/null &
+    setsid npm start >/tmp/sol.log 2>&1 </dev/null &
   else
-    nohup npm start >/tmp/rtl-claude.log 2>&1 </dev/null &
+    nohup npm start >/tmp/sol.log 2>&1 </dev/null &
   fi
   disown 2>/dev/null || true
   for _ in $(seq 1 40); do
@@ -67,10 +67,19 @@ start_server() {
   return 1
 }
 
-# כלל KWin: משייך חלונות עם הכותרת שלנו לקובץ rtl-claude.desktop (אייקון בשורת המשימות)
+# כלל KWin: משייך חלונות עם הכותרת שלנו לקובץ sol.desktop (אייקון בשורת המשימות)
 ensure_kwin_rule() {
   local conf="${XDG_CONFIG_HOME:-$HOME/.config}/kwinrulesrc"
   mkdir -p "$(dirname "$conf")"
+  if [ -f "$conf" ] && grep -q 'desktopfile=rtl-claude' "$conf" 2>/dev/null; then
+    sed -i \
+      -e 's/^desktopfile=rtl-claude$/desktopfile=sol/' \
+      -e 's/^Description=RTL Claude taskbar grouping$/Description=Sol taskbar grouping/' \
+      "$conf"
+    if command -v dbus-send >/dev/null 2>&1; then
+      dbus-send --session --type=method_call --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1 || true
+    fi
+  fi
   if [ -f "$conf" ] && grep -q "$RULE_ID" "$conf" 2>/dev/null; then
     return 0
   fi
@@ -81,8 +90,8 @@ count=1
 rules=$RULE_ID
 
 [$RULE_ID]
-Description=RTL Claude taskbar grouping
-desktopfile=rtl-claude
+Description=Sol taskbar grouping
+desktopfile=sol
 desktopfilerule=2
 title=ממשק עברית
 titlematch=2
@@ -111,8 +120,8 @@ EOF
     cat >>"$conf" <<EOF
 
 [$RULE_ID]
-Description=RTL Claude taskbar grouping
-desktopfile=rtl-claude
+Description=Sol taskbar grouping
+desktopfile=sol
 desktopfilerule=2
 title=ממשק עברית
 titlematch=2
@@ -132,12 +141,17 @@ fi
 
 if ! server_healthy; then
   port_up && stop_server
-  start_server || echo "launch: השרת לא עלה — ראו /tmp/rtl-claude.log" >>"$LOG"
+  start_server || echo "launch: השרת לא עלה — ראו /tmp/sol.log" >>"$LOG"
 fi
 
 ensure_kwin_rule
 
-PROFILE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/rtl-claude/chromium-profile"
+PROFILE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/sol/chromium-profile"
+OLD_PROFILE="${XDG_DATA_HOME:-$HOME/.local/share}/rtl-claude/chromium-profile"
+if [ ! -e "$PROFILE_DIR" ] && [ -d "$OLD_PROFILE" ] && ! pgrep -f "user-data-dir=${OLD_PROFILE}" >/dev/null 2>&1; then
+  mkdir -p "$(dirname "$PROFILE_DIR")"
+  mv "$OLD_PROFILE" "$PROFILE_DIR"
+fi
 mkdir -p "$PROFILE_DIR"
 
 if pgrep -f "user-data-dir=${PROFILE_DIR}" >/dev/null 2>&1; then

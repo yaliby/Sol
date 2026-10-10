@@ -16,7 +16,7 @@
 **Main entry:** `server.js` (~900 lines)
 - Spawns child `claude` processes per conversation (not per device; conversations persist across connections)
 - Wraps CLI output streams and translates them to WebSocket events for all connected clients
-- Stores conversations to disk as JSON files under `~/.claude/rtl-claude/conversations/`
+- Stores conversations to disk as JSON files under `~/.claude/sol/conversations/`
 - Serves static assets with brotli compression (`lib/static-compress.js`)
 - Routes: `/api/store`, `/api/conversations/*`, `/api/config`, `/api/search`, `/api/remote/*`, `/api/rc/*`, `/api/oauth/*`
 
@@ -73,7 +73,7 @@
 
 ### Conversation Storage
 
-Conversations live in `~/.claude/rtl-claude/conversations/` as JSON files:
+Conversations live in `~/.claude/sol/conversations/` as JSON files:
 - Index loaded on startup (list + metadata)
 - Full conversation loaded only when clicked
 - Atomic writes with tmp + rename
@@ -163,7 +163,7 @@ npm run icons      # Rebuild brand icon set
 
 ## Memory and State
 
-User memory is already loaded — check `/home/yali/.claude/projects/-home-yali-Downloads-Progects-rtl-claude/memory/MEMORY.md` for:
+User memory is already loaded — check `/home/yali/.claude/projects/-home-yali-Downloads-Progects-Sol/memory/MEMORY.md` for:
 - Live server running on 4173 (only kill test servers by exact PID)
 - No git push credentials (commits land locally, user pushes manually)
 - Ongoing quota-paced autonomous upgrade task

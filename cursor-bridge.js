@@ -66,7 +66,7 @@ const permArgs = (mode) => {
 /* ==========================================================================
    רשימת המודלים
    ========================================================================== */
-const MODELS_CACHE = path.join(os.homedir(), '.claude', 'rtl-claude', 'cursor-models.json');
+const MODELS_CACHE = path.join(os.homedir(), '.claude', 'sol', 'cursor-models.json');
 
 /**
  * המשפחה שאליה שייך מודל של Cursor, לפי מזההו. החלוקה הזו אינה קישוט: גם אחרי
@@ -293,7 +293,7 @@ function dashboardRaw(method, route, cookie, body) {
     const headers = {
       Cookie: 'WorkosCursorSessionToken=' + cookie,
       Accept: 'application/json',
-      'User-Agent': 'rtl-claude',
+      'User-Agent': 'Sol',
     };
     // POST לדשבורד דורש Origin של cursor.com — בלעדיו חוזר ‎Invalid origin‎.
     if (method !== 'GET' && method !== 'HEAD') {
@@ -615,6 +615,11 @@ class CursorChild extends EventEmitter {
     this.pending = null;
   }
 
+  /** ה-PID של התור שרץ עכשיו. בין תורות אין תהליך — החיקוי עצמו אינו תהליך מערכת. */
+  get pid() {
+    return (this.turn && this.turn.pid) || 0;
+  }
+
   _line(obj) {
     if (this.closed) return;
     try { this.stdout.write(JSON.stringify(obj) + '\n'); } catch {}
@@ -691,14 +696,14 @@ class CursorChild extends EventEmitter {
     try {
       const src = block.source || {};
       if (src.type !== 'base64' || !src.data) return null;
-      const dir = this.opts.imageDir || path.join(os.tmpdir(), 'rtl-claude-uploads');
+      const dir = this.opts.imageDir || path.join(os.tmpdir(), 'sol-uploads');
       fs.mkdirSync(dir, { recursive: true });
       const ext = IMG_EXT[src.media_type] || 'png';
       const file = path.join(dir, `ca-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}.${ext}`);
       fs.writeFileSync(file, Buffer.from(src.data, 'base64'));
       return file;
     } catch (e) {
-      this._err('[rtl-claude] כתיבת תמונה זמנית נכשלה: ' + e.message + '\n');
+      this._err('[sol] כתיבת תמונה זמנית נכשלה: ' + e.message + '\n');
       return null;
     }
   }
@@ -744,7 +749,7 @@ class CursorChild extends EventEmitter {
     try {
       child = spawn(BIN, args, { cwd: o.cwd, env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) {
-      this._err('[rtl-claude] הפעלת cursor-agent נכשלה: ' + e.message + '\n');
+      this._err('[sol] הפעלת cursor-agent נכשלה: ' + e.message + '\n');
       this._syntheticResult(true, 'הפעלת cursor-agent נכשלה: ' + e.message);
       return;
     }
@@ -765,7 +770,7 @@ class CursorChild extends EventEmitter {
       }
     });
     child.stderr.on('data', (d) => this._err(d.toString()));
-    child.on('error', (e) => { this._err('[rtl-claude] cursor-agent: ' + e.message + '\n'); });
+    child.on('error', (e) => { this._err('[sol] cursor-agent: ' + e.message + '\n'); });
     child.on('close', (code, signal) => {
       this.turn = null;
       // תהליך שנגמר בלי result הוא תור שנשאר פתוח לנצח מבחינת השרת. כאן הוא

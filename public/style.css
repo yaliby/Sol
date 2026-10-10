@@ -417,7 +417,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .md a { color: var(--accent); text-underline-offset: 2px; }
 .md blockquote { margin: 0 0 .75em; padding: .25em 1em; border-inline-start: 3px solid var(--accent); color: var(--text-dim); }
 .md hr { border: none; border-top: 1px solid var(--border); margin: 1.25em 0; }
-.md img { max-width: 100%; border-radius: 10px; }
+.md img { max-width: 100%; border-radius: 10px; cursor: zoom-in; }
 
 .md :not(pre) > code { font-family: var(--mono); font-size: .87em; direction: ltr; unicode-bidi: isolate; background: var(--code-bg); border: 1px solid var(--border-soft); border-radius: 6px; padding: .1em .38em; }
 .code-wrap { position: relative; margin: 0 0 .85em; }
@@ -445,6 +445,38 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 /* ===== כרטיסי כלים ===== */
 .tool { border: 1px solid var(--border); background: var(--panel); border-radius: 12px; margin: 6px 0; overflow: hidden; }
+.tool-wrap.suppressed > .tool { display: none !important; }
+.tool-wrap.suppressed:not(:has(.msg-img)) { display: none; }
+.msg-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.msg-imgs:empty { display: none; margin: 0; }
+.msg-img {
+  display: block; padding: 0; margin: 0; border: 1px solid var(--border);
+  background: var(--bg); border-radius: 12px; overflow: hidden; cursor: zoom-in;
+  max-width: min(340px, 100%); line-height: 0;
+}
+.msg-img img {
+  display: block; width: auto; height: auto;
+  max-width: min(340px, 100%); max-height: 260px; object-fit: contain;
+}
+.bubble .msg-imgs:first-child { margin-top: 0; }
+.lightbox {
+  position: fixed; inset: 0; z-index: 140;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, #000 78%, transparent);
+  padding: 28px 18px;
+}
+.lightbox.hidden { display: none; }
+.lightbox img {
+  max-width: min(1100px, 94vw); max-height: min(88vh, 920px);
+  border-radius: 14px; box-shadow: var(--shadow-lg); background: var(--panel);
+}
+.lb-x {
+  position: absolute; top: 14px; inset-inline-end: 14px;
+  width: 40px; height: 40px; border: none; border-radius: 50%;
+  background: var(--panel); color: var(--text); font-size: 22px; line-height: 1;
+  cursor: pointer; box-shadow: var(--shadow);
+}
+.lb-x:hover { color: var(--danger); }
 .tool > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 9px; padding: 9px 13px; font-size: 13px; }
 .tool > summary::-webkit-details-marker { display: none; }
 .tool .ticon { width: 22px; height: 22px; border-radius: 7px; flex: none; display: grid; place-items: center; font-size: 12px; background: var(--accent-soft); color: var(--accent); }
@@ -457,6 +489,18 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 /* תג הסוכן ברשימת השיחות — נייטרלי בכוונה, הוא מידע ולא אזהרה */
 .conv .c-agent { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .02em;
   padding: 1px 6px; border-radius: 20px; background: var(--accent-soft); color: var(--accent); }
+/* נקודה על שיחה שיש לה תהליך חי: דופקת רק כשהתור באמת רץ */
+.conv .c-run {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--text-faint);
+}
+.conv .c-run.on { background: var(--good); box-shadow: 0 0 0 3px var(--good-soft); }
+@media (prefers-reduced-motion: no-preference) {
+  .conv .c-run.on { animation: proc-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes proc-pulse {
+  50% { box-shadow: 0 0 0 5px transparent; }
+}
 
 /* דחיית הרשאה של Cursor אינה שגיאה אלא החלטה — ולכן היא צהובה ולא אדומה */
 .tool .tstatus.rej { background: var(--warn-soft, rgba(214,158,46,.16)); color: var(--warn, #b7791f); }
@@ -1092,7 +1136,7 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
 .att-strip { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 8px 2px; }
 .att-strip.hidden { display: none; }
 .att-chip { display: flex; align-items: center; gap: 9px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 6px 8px; max-width: 258px; }
-.att-chip .thumb { width: 34px; height: 34px; border-radius: 7px; flex: none; background: var(--bg); display: grid; place-items: center; color: var(--text-faint); font-size: 15px; overflow: hidden; }
+.att-chip .thumb { width: 34px; height: 34px; border-radius: 7px; flex: none; background: var(--bg); display: grid; place-items: center; color: var(--text-faint); font-size: 15px; overflow: hidden; cursor: zoom-in; }
 .att-chip .thumb img, .m-att .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .att-chip .thumb svg, .m-att .thumb svg {
   width: 16px; height: 16px; fill: none; stroke: currentColor;
@@ -1386,6 +1430,66 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .rc-chk { width: 15px; height: 15px; accent-color: var(--accent); }
 .rc-num { width: 78px; }
 .rc-cwd { flex: 1; min-width: 140px; }
+/* ---------- תהליכי ילד של סשן ---------- */
+.proc-tree { display: grid; gap: 6px; }
+.proc-h { font-size: 12px; font-weight: 700; color: var(--text-dim); margin-top: 4px; }
+.proc-row {
+  display: grid; justify-items: start; gap: 3px;
+  padding: 8px 10px; border: 1px solid var(--border-soft); border-radius: 10px;
+  background: var(--panel-2);
+}
+.proc-top { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.proc-kind {
+  flex: none; font-size: 10px; font-weight: 700; letter-spacing: .02em;
+  padding: 2px 7px; border-radius: 999px;
+  background: var(--panel); color: var(--text-dim); border: 1px solid var(--border-soft);
+}
+.proc-kind.mcp { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.proc-kind.agent { color: var(--good); background: var(--good-soft); border-color: transparent; }
+.proc-kind.shell { color: var(--text); }
+.proc-name { font-size: 13.5px; font-weight: 650; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proc-meta { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 2px 8px; font-size: 11.5px; color: var(--text-faint); }
+.proc-pid, .proc-via { direction: ltr; unicode-bidi: isolate; font-family: var(--mono); font-size: 11px; }
+.proc-empty { font-size: 12.5px; color: var(--text-dim); line-height: 1.5; }
+
+/* ---------- כרטיס תהליכים בתוך השיחה ---------- */
+.proc-dock {
+  max-width: 760px; margin: 10px auto 14px; padding: 0 24px;
+  display: grid; gap: 6px;
+}
+.proc-dock .dock-head, .proc-dock .dock-body {
+  border: 1px solid var(--border-soft); background: var(--panel-2); border-radius: 12px;
+}
+.dock-head {
+  display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 8px 12px;
+  font: inherit; font-size: 13px; font-weight: 650; color: var(--text); cursor: pointer; text-align: start;
+}
+.dock-head:hover { border-color: var(--accent); }
+.dock-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); animation: dockPulse 1.8s ease-in-out infinite; }
+@keyframes dockPulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dock-dot { animation: none; } }
+.dock-title { flex: 1; }
+.dock-chev { color: var(--text-dim); }
+.dock-body { display: grid; gap: 8px; padding: 8px; }
+.dock-row { display: grid; gap: 5px; padding: 8px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border-soft); }
+.dock-row.paused { border-style: dashed; opacity: .85; }
+.dock-row .proc-top { flex-wrap: wrap; }
+.dock-row .proc-meta { margin-inline-start: auto; align-items: center; }
+.dock-state { font-weight: 650; color: var(--text-dim); }
+.dock-cmd { direction: ltr; unicode-bidi: isolate; text-align: left; font-family: var(--mono); font-size: 11px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.dock-btn {
+  min-height: 30px; padding: 4px 11px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 600;
+  color: var(--text); background: var(--panel-2); border: 1px solid var(--border-soft); cursor: pointer;
+}
+.dock-btn:hover:not(:disabled) { border-color: var(--accent); }
+.dock-btn:disabled { opacity: .5; cursor: progress; }
+.dock-btn.stop { color: var(--warn); }
+.dock-btn.kill { color: var(--danger); }
+@media (max-width: 640px) {
+  .proc-dock { padding: 0 14px; }
+  .dock-btn { min-height: 44px; padding: 8px 14px; }
+}
 .rc-sessions { display: grid; gap: 6px; }
 .rc-sess {
   display: flex; align-items: center; gap: 9px; padding: 7px 10px;
@@ -1778,6 +1882,20 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .cwd-chip.icon-only { gap: 0; max-width: none; }
 .cwd-chip.icon-only #cwdChipText { display: none; }
 
+/* תהליכי ילד של הסשן הפתוח, או סשן אחר שרץ לידו. מוסתר כשאין מה להראות. */
+.proc-chip {
+  flex: none; display: inline-flex; align-items: center;
+  font-family: var(--ui); font-size: 11.5px; font-weight: 650;
+  color: var(--accent); background: var(--accent-soft); border: 1px solid transparent;
+  border-radius: 999px; padding: 3px 10px; cursor: pointer; white-space: nowrap;
+}
+.proc-chip:hover { border-color: var(--accent); }
+.proc-chip .proc-short { display: none; }
+.topbar.tight .proc-chip .proc-long,
+.proc-chip.compact .proc-long { display: none; }
+.topbar.tight .proc-chip .proc-short,
+.proc-chip.compact .proc-short { display: inline; }
+
 /* ---------- שלד טעינת שיחה ---------- */
 .conv-loading {
   display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -2047,6 +2165,7 @@ body.awaiting .working { opacity: .55; }
   .ab-go, .lb-go { min-height: 44px; padding: 10px 16px; }
   .lb-x { width: 38px; height: 38px; }
   .notify-chip { min-height: 44px; min-width: 44px; padding: 8px 12px; }
+  .proc-chip { min-height: 44px; min-width: 44px; padding: 8px 12px; justify-content: center; }
   .anon-tools, .anon-exit { min-height: 44px; padding: 10px 14px; }
   .tool-rej-btn { min-height: 40px; padding: 10px 14px; }
   .dt-mini, .dt-go { min-height: 44px; padding: 10px 14px; }
@@ -2232,6 +2351,8 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
      גם הכפתור היחיד שמוביל אליה בטלפון (#settingsToggle מוסתר כאן). מוצג רק
      זנב הנתיב, ו-updateCwdChip חותך אותו בהתאם. */
   .cwd-chip { max-width: min(22ch, 62%); }
+  .proc-chip .proc-long { display: none; }
+  .proc-chip .proc-short { display: inline; }
   /* שתי נקודות זהות זו ליד זו (מצב חיבור + מצב שמירה) הן רעש, לא מידע.
      חיווי השמירה נשאר רק כשיש מה לומר — כלומר כשהשמירה נכשלה. */
   .save-dot:not(.error) { display: none; }

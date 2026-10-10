@@ -170,11 +170,11 @@ export async function newPage(br) {
 /**
  * מרים את השרת האמיתי מול ‎HOME‎ זמני. האחסון נגזר מ-‎os.homedir()‎, ולכן
  * זה מה שמפריד בין הבדיקה לבין השיחות האמיתיות של מי שמריץ אותה — בלי זה
- * ‎npm test‎ היה כותב לתוך ‎~/.claude/rtl-claude‎.
+ * ‎npm test‎ היה כותב לתוך ‎~/.claude/sol‎.
  */
 export async function startServer({ port, conversations = [], settings = null } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sol-home-'));
-  const store = path.join(home, '.claude', 'rtl-claude');
+  const store = path.join(home, '.claude', 'sol');
   fs.mkdirSync(path.join(store, 'conversations'), { recursive: true });
   for (const c of conversations) {
     fs.writeFileSync(path.join(store, 'conversations', c.id + '.json'), JSON.stringify(c));
