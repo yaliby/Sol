@@ -658,7 +658,9 @@ t.section('המתנה לשרת שנפל באמצע תור');
   t.ok('closeTurnAfterServerBack קיים', /function closeTurnAfterServerBack\(/.test(app));
   t.ok('onclose מציג המתנה כשיש תור חי', /sock\.onclose[\s\S]{0,400}if \(busy\) showAwaitServer/.test(app));
   t.ok('זרם שחזר מסיר את החיווי', /awaitingServer && \(evt\.type === 'stream_event'/.test(app));
-  t.ok('reset בלי תור חי סוגר עם כרטיס', /awaitingServer && m\.mode === 'reset'/.test(app) && /closeTurnAfterServerBack/.test(app));
+  // "השרת עלה מחדש" רק כשמזהה ההפעלה השתנה — לא מ"אין תור רץ" (ראו reconnect-finished-turn)
+  t.ok('reset עם אתחול אמיתי סוגר עם כרטיס', /outcome === 'restart'\) closeTurnAfterServerBack\('server_restart'\)/.test(app));
+  t.ok('reset בלי תור חי לא מסיק אתחול', !/awaitingServer && m\.mode === 'reset'\) closeTurnAfterServerBack\(\)/.test(app));
   t.ok('כרטיס server_restart עם המשך', /reason === 'server_restart'[\s\S]{0,200}המשך/.test(app));
   t.ok('CSS ל-.await-server', /\.await-server\s*\{/.test(css));
   t.ok('sanitize שומר awaiting', /m\.awaiting \? \{ awaiting: true \}/.test(fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8')));

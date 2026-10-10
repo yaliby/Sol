@@ -42,7 +42,10 @@ const {
   makeChatTitle, buildTitlePrompt, titleFromMessagesResponse,
   TITLE_MAX, TITLE_FALLBACK, TITLE_MODEL, TITLE_SOURCES,
 } = require('./lib/chat-title');
-const { resetReplaySince } = require('./lib/subscribe-replay');
+const { resetReplaySince, unsavedStart, unsavedLost, trimCount } = require('./lib/subscribe-replay');
+// מזהה ההפעלה הזו של השרת. מכשיר שמתחבר מחדש משווה אותו למה שראה קודם — רק
+// שינוי שלו אומר "השרת עלה מחדש". תור שלא רץ כבר אינו ראיה לכך.
+const BOOT_ID = Date.now().toString(36) + '-' + process.pid.toString(36);
 const {
   MAX_SCHEDULES, buildItem: buildScheduleItem, buildLimitResumeItem,
   applyScheduleUpdate, scheduleView, persistShape: persistSchedules,
@@ -1464,6 +1467,16 @@ app.put('/api/conversations/:id', storeJson, async (req, res) => {
     // ההמתנה כאן אינה חוסמת: ה-event loop פנוי להזרים לשאר המכשירים בזמנה.
     // מה שהיא כן מבטיחה הוא ש-‎ok‎ נאמר על מה שכבר על הדיסק, ולא על הבטחה.
     await writeConv(c);
+    // כתיבה של מכשיר שראה את סוף התור (‎seenSeq‎) — מעכשיו הדיסק מחזיק אותו
+    // ואין צורך להשלים אותו מהיומן ב-reset.
+    {
+      const ss = sessions.get(id);
+      if (ss && !ss.running && ss.unsavedFrom != null && ss.endSeq >= ss.unsavedFrom
+          && Number(body.seenSeq) >= ss.endSeq) {
+        dbg('store.saved', { convId: id, from: ss.unsavedFrom, end: ss.endSeq });
+        ss.unsavedFrom = null;
+      }
+    }
     broadcastAll({ kind: 'conv_meta', meta: convMeta(c) });
     res.json({ ok: true, rev: c.rev, meta: convMeta(c) });
   } catch (e) {
@@ -2339,6 +2352,7 @@ const FOREIGN_RESULT_MS = Number(process.env.RTL_FOREIGN_RESULT_MS) || 15000;
 const GIT_STALL_TTL_MS = 6 * 60 * 60 * 1000;
 const gitStalled = new Map();   // workdir → מתי נתקע
 const LOG_MAX = 3000;                    // פריימים שנשמרים לצורך השלמה אחרי ניתוק
+const LOG_HARD_MAX = 60000;              // תקרה גם לתור שעוד לא נשמר (ראו trimCount)
 const IDLE_KILL_MS = 20 * 60 * 1000;     // תהליך של שיחה בלי מנויים ובלי תור פעיל
 const MAX_LIVE_SESSIONS = 6;             // תקרת תהליכי claude חיים במקביל
 const MAX_QUEUE = 20;                    // פרומפטים משורשרים שממתינים לתורם
@@ -2388,6 +2402,8 @@ function newSession(id) {
     subs: new Set(),
     primary: null,              // החיבור שאחראי לכתוב את השיחה לדיסק
     seq: 0, log: [],
+    unsavedFrom: null,          // seq של user_msg הראשון שעוד לא נכתב לדיסק בידי מכשיר
+    endSeq: 0,                  // seq של סוף התור האחרון — כתיבה שראתה אותו שומרת אותו
     running: false,
     lastUsed: Date.now(),
     lastFrameAt: 0,             // מתי יצא הפריים האחרון — הבסיס לקרוס־צ'ק מהלקוח
@@ -2526,7 +2542,11 @@ function emit(s, frame) {
   // שלו מגיעים למסך רק דרך הרַכָּז, שמחליט מה מתוכם הוא חלק מהריצה הגלויה.
   if (s.relay) { s.relay(out); return; }
   s.log.push(out);
-  if (s.log.length > LOG_MAX) s.log.splice(0, s.log.length - LOG_MAX);
+  // תחילת מה שלא נשמר. אם הקודם כבר נחתך מהיומן (אבד), מתחילים מכאן מחדש.
+  if (out.kind === 'user_msg' && (s.unsavedFrom == null || !unsavedStart(s))) s.unsavedFrom = out.seq;
+  if (out.kind === 'busy' && !out.running) s.endSeq = out.seq;
+  const cut = trimCount(s.log, LOG_MAX, s.unsavedFrom, LOG_HARD_MAX);
+  if (cut) s.log.splice(0, cut);
   const raw = JSON.stringify(out);
   for (const ws of s.subs) {
     if (ws.readyState !== ws.OPEN) continue;
@@ -3597,7 +3617,9 @@ function runTurn(s, msg, ws) {
   // איפוסו חוקי רק כי מכשיר מחובר כתב את התור הקודם. בשרשרת שרצה כשאף מכשיר
   // לא מחובר אין מי שיכתוב, ולכן היומן ממשיך לצבור — אחרת התור הקודם היה
   // נעלם משני המקומות גם יחד.
-  if (s.subs.size) s.log.length = 0;
+  // ומה שעוד לא נשמר (‎unsavedFrom‎) לא נמחק: תור שהסתיים כשהמכשיר היה
+  // מנותק קיים רק כאן עד שמכשיר יכתוב אותו.
+  if (s.subs.size && s.unsavedFrom == null) s.log.length = 0;
 
   // ההודעה משודרת לכל המכשירים לפני שהיא נכנסת ל-CLI, וכל מכשיר מרנדר
   // אותה מהשידור — כולל השולח. מסלול רינדור אחד = אותה תוצאה בכל מסך.
@@ -4482,6 +4504,7 @@ function subscribe(ws, convId, sinceSeq) {
   dbg('subscribe', {
     convId, device: ws._device, since, seq: s.seq, oldest,
     mode: canCatchUp ? 'catchup' : 'reset',
+    unsaved: s.unsavedFrom, lost: !canCatchUp && unsavedLost(s),
     frames: canCatchUp
       ? s.log.filter((f) => f.seq > since).length
       : (resetFrom == null ? 0 : s.log.filter((f) => f.seq > resetFrom).length),
@@ -4494,6 +4517,15 @@ function subscribe(ws, convId, sinceSeq) {
     seq: s.seq,
     mode: canCatchUp ? 'catchup' : 'reset',
     running: s.running,
+    boot: BOOT_ID,
+    // ב-reset עם השלמה: טקסט ה-user_msg שממנו מתחילה ההשלמה. הלקוח חותך
+    // מהעותק שקרא מהדיסק את ההודעה הזו ומה שאחריה, ואז מנגן — בלי כפילות.
+    ...(!canCatchUp && resetFrom != null ? { replay: true, replayText: (() => {
+      const f = s.log.find((x) => x.seq > resetFrom && x.kind === 'user_msg');
+      return f ? (f.text || '') : null;
+    })() } : {}),
+    // תור שהסתיים בלי שנשמר וגם יצא מהיומן — אין ממה לשחזר.
+    ...(!canCatchUp && unsavedLost(s) ? { lost: true } : {}),
     // המודל שהשיחה הזו באמת רצה איתו. מכשיר שמתחבר עכשיו מסתנכרן אליו במקום
     // לדחוף את ברירת המחדל שלו — אחרת פתיחת הטלפון הייתה מחליפה בשקט את
     // המודל של תור שרץ במחשב.

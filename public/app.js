@@ -597,6 +597,43 @@ let claimPending = false;
 const pendingSends = new Map();
 /** nonce שכבר רונדר — השלמה/socket כפול לא יוסיף את אותה הודעת משתמש שוב */
 const seenUserNonces = new Set();
+/** מזהה ההפעלה של השרת שראינו לאחרונה (נשמר גם בין רענונים). רק שינוי שלו =
+ *  "השרת עלה מחדש" — תור שכבר לא רץ בשרת אינו ראיה לכך. */
+let lastBoot = (() => { try { return localStorage.getItem('rtl.boot') || ''; } catch { return ''; } })();
+/** מצב הריצה האחרון שהשרת דיווח (sync / busy) */
+let remoteRunning = false;
+let syncGen = 0;
+
+/* ==========================================================================
+   חזרה אחרי ניתוק — מה בדיוק קרה בזמן שלא היינו כאן
+   --------------------------------------------------------------------------
+   reset בלי תור רץ היה מתפרש פעם כ"השרת עלה מחדש", גם כשהשרת פשוט סיים את
+   התור בזמן שהמסך של הטלפון היה כבוי — והתשובה המלאה לא הוצגה לעולם. מעכשיו:
+     live    — התור עדיין רץ: ממשיכים בזרם החי
+     restart — מזהה ההפעלה של השרת השתנה: רק כאן מותר "השרת עלה מחדש"
+     lost    — התור הסתיים בלי שנשמר, והיומן כבר לא מחזיק אותו: הודעה כנה
+     settle  — התור הסתיים; הדיסק (ואם צריך, ההשלמה מהיומן) הם התמונה המלאה
+   ========================================================================== */
+function reconnectOutcome(o) {
+  if (o.running) return 'live';
+  if (o.bootChanged) return 'restart';
+  if (o.lost) return 'lost';
+  return 'settle';
+}
+
+/**
+ * לפני השלמת תור מהיומן ב-reset: חותכים מהעותק שנקרא מהדיסק את הודעת המשתמש
+ * של התור המושלם ואת מה שאחריה (אולי חצי תשובה שנשמרה באמצע), כדי שההשלמה
+ * תבנה אותו פעם אחת בלבד. מחזיר את האורך החדש.
+ */
+function trimReplayedTail(messages, text) {
+  if (!Array.isArray(messages) || typeof text !== 'string') return messages ? messages.length : 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m && m.role === 'user' && (m.text || '') === text) { messages.length = i; return i; }
+  }
+  return messages.length;
+}
 
 // מצב סטרימינג של התור הנוכחי
 let live = null; // { convId, msgObj, contentEl, blocks: Map(index->{type,el,ref}), tools: Map(id->{ref,el}) }
@@ -741,6 +778,9 @@ function serializeConv(c, fromIndex) {
     // הגרסה שראינו לאחרונה. אם בדיסק יש כבר גרסה חדשה יותר (מכשיר אחר כתב
     // בינתיים), השרת דוחה את הכתיבה במקום לתת לנו לדרוס — ואנחנו קוראים מחדש.
     baseRev: c.rev || 0,
+    // ה-seq האחרון שראינו בשיחה הזו. השרת מסמן תור כשמור רק כשכתיבה ראתה את
+    // סופו — עד אז הוא ממשיך להשלים אותו מהיומן לכל מכשיר שמתחבר.
+    seenSeq: subId === c.id ? subSeq : 0,
   };
 }
 function settingsBody() {
@@ -1679,7 +1719,15 @@ async function onSync(m) {
       // שיחה אנונימית אינה בדיסק בהגדרה: קריאה כזו הייתה מחזירה 404 ומוחקת
       // את התמליל מהמסך — כלומר מאבדת את השיחה בדיוק כשחוזרים אליה.
       const unsaved = c && (c.anon || (!c.rev && !c.sessionId && !(c.messages || []).length));
-      if (c && !unsaved) { c.loaded = false; c._loading = null; await ensureLoaded(c.id); if (activeId === c.id) renderConversation(); }
+      if (c && !unsaved) { c.loaded = false; c._loading = null; await ensureLoaded(c.id); }
+      // תור שהשרת משלים מהיומן (רץ, או הסתיים בלי שנשמר): מורידים את זנבו
+      // מהעותק שבדיסק ומאפשרים להודעת המשתמש שלו להתנגן שוב — פעם אחת.
+      if (c && m.replay) {
+        if (typeof m.replayText === 'string') trimReplayedTail(c.messages, m.replayText);
+        seenUserNonces.clear();
+        streamOwnerId = m.convId;
+      }
+      if (c && activeId === c.id) renderConversation();
     } finally {
       syncing = false;
     }
@@ -1716,21 +1764,40 @@ async function onSync(m) {
   // תור שכבר שוגר מהתור-הממתין בין שני הפריימים.
   // וגם: מעבר לשיחה אחרת בזמן תור רץ — ה-sync של היעד (running:false) לא
   // אמור לכבות busy של השיחה שנותרה בעלים של התור.
-  if (m.running) {
+  const bootChanged = !!(m.boot && lastBoot && m.boot !== lastBoot);
+  if (m.boot && m.boot !== lastBoot) {
+    lastBoot = m.boot;
+    try { localStorage.setItem('rtl.boot', m.boot); } catch {}
+  }
+  remoteRunning = !!m.running;
+  const gen = ++syncGen;
+  const outcome = reconnectOutcome({ running: !!m.running, bootChanged, lost: m.mode === 'reset' && !!m.lost });
+  if (outcome !== 'settle' || bootChanged) dlog('reconnect.outcome', { convId: m.convId, outcome, mode: m.mode, replay: !!m.replay, busy });
+  if (outcome === 'live') {
     hideAwaitServer();
     onRemoteBusy(true);
+  } else if (m.mode === 'reset' && m.replay) {
+    // התור הסתיים בזמן שלא היינו כאן, והשרת מנגן אותו עכשיו מהיומן — כולל
+    // ה-result שמוריד "עסוק". רק אם אחרי ההשלמה עדיין אין סוף, הוא באמת מת.
+    hideAwaitServer();
+    setTimeout(() => {
+      if (gen !== syncGen || remoteRunning || !busy || streamOwnerId !== subId) return;
+      closeTurnAfterServerBack('turn_lost');
+    }, 2500);
   } else if (busy && streamOwnerId === subId) {
-    // reset בלי תור חי = השרת עלה מחדש ואיבד את התהליך. catchup אומר שהתור
-    // הסתיים כרגיל בזמן הניתוק — הפריימים שאחרי הסנכרון הם שמסיימים אותו.
-    if (awaitingServer && m.mode === 'reset') closeTurnAfterServerBack();
+    if (m.mode === 'reset' && outcome === 'restart') closeTurnAfterServerBack('server_restart');
+    else if (m.mode === 'reset' && outcome === 'lost') closeTurnAfterServerBack('turn_lost');
+    // catchup: הפריימים שאחרי הסנכרון מסיימים את התור. settle: הדיסק כבר מחזיק
+    // את התור שהסתיים (מכשיר אחר כתב אותו) והוא מה שעל המסך עכשיו.
     else { hideAwaitServer(); abandonTurn(); }
-  } else if (!m.running) {
-    sealStrandedAwaiting(m.convId);
+  } else {
+    sealStrandedAwaiting(m.convId, outcome === 'restart' ? 'server_restart' : (outcome === 'lost' ? 'turn_lost' : null));
   }
 }
 
 /** מצב "עובד" נקבע בשרת, כך ששני המכשירים מראים את אותו דבר. */
 function onRemoteBusy(running) {
+  remoteRunning = !!running;
   if (!running) return;
   if (!streamOwnerId) streamOwnerId = subId;
   if (!busy) setBusy(true);
@@ -2933,20 +3000,24 @@ function hideAwaitServer() {
   syncOrbitState();
 }
 
-function sealRestartedMessage(msg) {
+const SEAL_TITLE = {
+  server_restart: 'השרת עלה מחדש',
+  turn_lost: 'התשובה לא נשמרה',
+};
+function sealRestartedMessage(msg, reason = 'server_restart') {
   if (!msg || msg.role !== 'assistant') return false;
   delete msg.awaiting;
   if ((msg.blocks || []).some((b) => b && b.type === 'halt')) return false;
   msg.blocks = msg.blocks || [];
   msg.blocks.push({
-    type: 'halt', reason: 'server_restart', title: 'השרת עלה מחדש',
+    type: 'halt', reason, title: SEAL_TITLE[reason] || 'התור נעצר',
     detail: '', soft: true, at: Date.now(),
   });
   return true;
 }
 
 /** הודעות שסומנו כממתינות אחרי רענון — השרת כבר למעלה ואין תור להמשיך. */
-function sealStrandedAwaiting(convId) {
+function sealStrandedAwaiting(convId, reason) {
   if (busy) return;
   const conv = convById(convId) || activeConv();
   if (!conv || !Array.isArray(conv.messages)) {
@@ -2954,10 +3025,15 @@ function sealStrandedAwaiting(convId) {
     return;
   }
   if (!awaitingServer && !conv.messages.some((m) => m && m.awaiting)) return;
-  closeTurnAfterServerBack();
+  if (reason) { closeTurnAfterServerBack(reason); return; }
+  // בלי ראיה לאתחול ובלי אובדן — רק מסירים את חיווי ההמתנה, בלי כרטיס.
+  let changed = false;
+  for (const msg of conv.messages) if (msg && msg.awaiting) { delete msg.awaiting; changed = true; }
+  if (changed) persist();
+  hideAwaitServer();
 }
 
-function closeTurnAfterServerBack() {
+function closeTurnAfterServerBack(reason = 'server_restart') {
   const conv = turnConv() || convById(streamOwnerId) || activeConv();
   const seen = new Set();
   const candidates = [];
@@ -2969,21 +3045,21 @@ function closeTurnAfterServerBack() {
     for (const m of conv.messages) if (m && m.awaiting) add(m);
   }
   let sealed = 0;
-  for (const msg of candidates) if (sealRestartedMessage(msg)) sealed++;
+  for (const msg of candidates) if (sealRestartedMessage(msg, reason)) sealed++;
   awaitingServer = false;
   document.querySelectorAll('#log .await-server').forEach((n) => n.remove());
   if (sealed) {
     persist();
     if (live && live.contentEl && document.body.contains(live.contentEl)) {
-      const ref = (live.msgObj.blocks || []).find((b) => b && b.type === 'halt' && b.reason === 'server_restart');
+      const ref = (live.msgObj.blocks || []).find((b) => b && b.type === 'halt' && b.reason === reason);
       if (ref) live.contentEl.appendChild(renderHaltCard(ref));
       autoScroll();
     } else if (conv && conv.id === activeId) {
       renderConversation();
     }
-    toast('השרת עלה מחדש — התשובה נקטעה');
+    toast(reason === 'server_restart' ? 'השרת עלה מחדש — התשובה נקטעה' : 'התשובה של התור הזה לא נשמרה בשרת');
   }
-  dlog('await.sealed', { sealed, busy, convId: conv && conv.id });
+  dlog('await.sealed', { sealed, reason, busy, convId: conv && conv.id });
   if (busy) abandonTurn();
   else hideAwaitServer();
 }
@@ -3008,6 +3084,7 @@ const HALT_HINT = {
   interrupted: 'התור הופסק — כאן, ממכשיר אחר, או בסגירת התהליך.',
   cancelled: 'התור בוטל לפני שהסתיים.',
   server_restart: 'התשובה נקטעה כי השרת נסגר באמצע. מה שנכתב עד כאן נשמר — «המשך» משלים אותה.',
+  turn_lost: 'התור הסתיים בזמן שהמכשיר היה מנותק, אבל סופו לא נשמר ואין ממה לשחזר אותו. מה שמוצג הוא מה שהגיע לכאן. «המשך» מבקש מ-Claude להשלים.',
 };
 
 function renderHaltCard(ref) {
@@ -3033,7 +3110,7 @@ function renderHaltCard(ref) {
     .filter(Boolean).join(' · ');
   foot.appendChild(el('span', 'halt-meta', meta));
   const recoverable = /^(api_error|interrupted|cancelled|max_tokens|stalled)$/.test(ref.reason || '');
-  if (ref.reason === 'server_restart') {
+  if (ref.reason === 'server_restart' || ref.reason === 'turn_lost') {
     const cont = el('button', 'halt-btn', 'המשך');
     cont.type = 'button';
     cont.title = 'שולח בקשה להשלים את התשובה שנקטעה';
