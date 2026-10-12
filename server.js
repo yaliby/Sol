@@ -3118,6 +3118,9 @@ function onCliResult(s, evt) {
   setRunning(s, false);
   if (hit) {
     onLimitHit(s, hit, produced).catch(() => {});
+  } else if (h && h.reason === 'auth_expired' || s.haltReason === 'auth_expired') {
+    // אימות פג: כל תור/תזמון נוסף ייכשל באותו קיר — לא משגרים אוטומטית עד שהמשתמש מתחבר ושולח בעצמו
+    dbg('turn.auth_expired', { convId: s.id, queued: s.queue.length });
   } else {
     // setImmediate כדי שהעיבוד של הפריימים שנותרו במאגר יסתיים קודם
     setImmediate(() => drainQueue(s));
@@ -3247,7 +3250,9 @@ app.get('/api/procs', (req, res) => {
    שלושתם מסוכמים כאן לפריים אחד — halt — שנכנס ליומן, נכתב לתמליל ושורד
    רענון דף. מה שלא מגיע למסך נכתב בכל מקרה ליומן הריצה.
    ========================================================================== */
+const { isAuthError } = require('./lib/auth-detect');
 const HALT_TITLE = {
+  auth_expired: 'החיבור ל-Claude פג — צריך להתחבר מחדש',
   api_error: 'שגיאת API — התשובה נקטעה',
   stalled: 'הזרם נתקע באמצע התשובה',
   refusal: 'המודל סירב להשלים את התשובה',
@@ -3279,6 +3284,7 @@ function apiErrorText(evt) {
 
 /** סיווג עצירה מתוך הטקסט שה-CLI כתב — מה שקובע איזה כותרת תוצג. */
 function reasonFromText(t) {
+  if (isAuthError(t)) return 'auth_expired';
   if (/stalled mid-stream/i.test(t)) return 'stalled';
   if (/usage policy|unable to respond to this request/i.test(t)) return 'refusal';
   return 'api_error';
@@ -3294,7 +3300,10 @@ function haltFromResult(evt) {
   const clean = (tr ? tr === 'completed' : sub === 'success') && !evt.is_error && !evt.api_error_status;
   if (clean && !stopBad) return null;
 
-  const reason = (tr && tr !== 'completed') ? tr
+  const errTxt = [evt.result, evt.error].map((x) => (typeof x === 'string' ? x : (x && x.message) || '')).join(' ');
+  const errType = evt.error && typeof evt.error === 'object' ? (evt.error.type || (evt.error.error && evt.error.error.type)) : '';
+  const reason = isAuthError(errTxt, evt.api_error_status, errType) ? 'auth_expired'
+    : (tr && tr !== 'completed') ? tr
     : stopBad ? stop
     : sub.startsWith('error_') ? sub.slice(6)
     : evt.api_error_status ? 'api_error'
@@ -3314,6 +3323,7 @@ function emitHalt(s, h) {
   if (!h || s.haltSent) return;
   s.haltSent = true;
   const reason = h.reason || 'error';
+  s.haltReason = reason;
   const detail = String(h.detail || '').trim().slice(0, 4000);
   dbg('turn.halt', {
     convId: s.id, reason, from: h.from || null, terminal: h.terminal || null,
@@ -3801,6 +3811,7 @@ function runTurn(s, msg, ws) {
   armTurnWatch(s, msg.text);
   s.turnProduced = false;
   s.haltSent = false;
+  s.haltReason = null;
   s.retry = null;
   s.limitSignal = null;
   // מה שנשמר כאן הוא מה שיאפשר להמשיך את העבודה אחרי שהמכסה תתחדש. בלי

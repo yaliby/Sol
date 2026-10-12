@@ -3185,6 +3185,7 @@ function closeTurnAfterServerBack(reason = 'server_restart') {
 const HALT_HINT = {
   stalled: 'הזרם מהשרת נפסק באמצע. התוכן שנכתב עד כאן שלם — שליחת "המשך" תמשיך מאותה נקודה.',
   api_error: 'תקלה זמנית בצד השרת. בדרך כלל מספיק לשלוח שוב.',
+  auth_expired: 'ההתחברות של Claude Code פגה ולא חודשה — ניסיון חוזר לא יעזור. במחשב שמריץ את Sol הרץ בטרמינל: claude auth login (או claude ואז ‎/login), ואז «נסה שוב». תורים ותזמונים לא ישוגרו אוטומטית עד אז.',
   refusal: 'המודל סירב להשלים את הבקשה. ניסוח אחר או מודל אחר יעקפו את זה.',
   max_tokens: 'התשובה הגיעה לתקרת האורך של תור בודד. בקשה להמשיך תשלים אותה.',
   max_turns: 'התור מיצה את מספר סבבי הכלים המותר. שליחת "המשך" פותחת תור חדש.',
@@ -3218,7 +3219,7 @@ function renderHaltCard(ref) {
   const meta = [ref.reason, ref.model || null, ref.at ? new Date(ref.at).toLocaleTimeString('he-IL') : null]
     .filter(Boolean).join(' · ');
   foot.appendChild(el('span', 'halt-meta', meta));
-  const recoverable = /^(api_error|interrupted|cancelled|max_tokens|stalled)$/.test(ref.reason || '');
+  const recoverable = /^(api_error|auth_expired|interrupted|cancelled|max_tokens|stalled)$/.test(ref.reason || '');
   if (ref.reason === 'server_restart' || ref.reason === 'turn_lost') {
     const cont = el('button', 'halt-btn', 'המשך');
     cont.type = 'button';
