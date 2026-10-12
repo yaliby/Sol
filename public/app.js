@@ -3233,16 +3233,18 @@ function renderHaltCard(ref) {
     retry.onclick = () => {
       // באנונימי ההיסטוריה הגלובלית לא מתעדכנת — לוקחים את הודעת המשתמש האחרונה בשיחה
       let last = '';
+      let lastAtts = [];
       const conv = activeConv();
       if (conv && Array.isArray(conv.messages)) {
         for (let i = conv.messages.length - 1; i >= 0; i--) {
           const m = conv.messages[i];
-          if (m && m.role === 'user' && m.text) { last = m.text; break; }
+          if (m && m.role === 'user' && (m.text || (m.atts && m.atts.length))) { last = m.text || ''; lastAtts = m.atts || []; break; }
         }
       }
-      if (!last) last = (store.history && store.history[0]) || '';
+      if (!last && !lastAtts.length) last = (store.history && store.history[0]) || '';
       if (last) { $('input').value = last; autoGrow(); }
-      else toast('אין פרומפט לשחזור', true);
+      if (lastAtts.length) restoreMsgAtts(lastAtts);
+      if (!last && !lastAtts.length) toast('אין פרומפט לשחזור', true);
       $('input').focus();
     };
     foot.appendChild(retry);
@@ -5701,6 +5703,44 @@ async function uploadAttachment(att) {
     }
   } catch { att.status = 'err'; toast('העלאת התמונה נכשלה — לחץ על הצ׳יפ לניסיון חוזר', true); }
   renderAttStrip();
+}
+
+/** מפתח זהות לצירוף שמור — מונע כפילות כשלוחצים «נסה שוב» פעמיים. */
+function attKey(r) {
+  return r ? (r.id ? 'm:' + r.id : r.path ? 'p:' + r.path : 'n:' + (r.name || '')) : '';
+}
+/**
+ * מחזיר לתיבה את הצירופים של הודעה שנשלחה (ניסיון חוזר מכרטיס שגיאה).
+ * סדר עדיפות: עותק קבוע (/api/media/:id, שורד רענון וניקוי temp) → base64 שמור → blob מקומי.
+ * צירוף שאבד מדווח בטוסט, השאר נשמרים.
+ */
+async function restoreMsgAtts(atts) {
+  const missing = [];
+  for (const r of (atts || [])) {
+    if (!r) continue;
+    const key = attKey(r);
+    if (pendingAtts.some((a) => a.srcKey === key)) continue;
+    // שומר מקום סינכרוני — לחיצה כפולה מהירה לא תוסיף פעמיים
+    const hold = { srcKey: key, name: r.name || 'תמונה', status: 'up', kind: r.kind || 'temp', path: r.path || '', url: '', data: '', media: r.media || 'image/png' };
+    pendingAtts.push(hold); renderAttStrip();
+    let blob = null;
+    const srcs = [];
+    if (r.id) srcs.push('/api/media/' + encodeURIComponent(r.id));
+    if (r.data) srcs.push('data:' + (r.media || 'image/png') + ';base64,' + r.data);
+    if (r.url) srcs.push(r.url);
+    for (const u of srcs) {
+      try { const res = await fetch(u); if (res.ok) { blob = await res.blob(); if (blob.size) break; blob = null; } } catch {}
+    }
+    pendingAtts = pendingAtts.filter((a) => a !== hold);
+    if (!blob) { missing.push(r.name || 'תמונה'); renderAttStrip(); continue; }
+    const file = new File([blob], r.name || 'תמונה.png', { type: blob.type || r.media || 'image/png' });
+    const before = pendingAtts.length;
+    await addAttachment(file, true, true);
+    const added = pendingAtts[before];
+    if (added) added.srcKey = key;
+  }
+  if (missing.length) toast('צירוף שכבר לא זמין: ' + missing.join(', '), true);
+  return missing;
 }
 
 function renderAttStrip() {
