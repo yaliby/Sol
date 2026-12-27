@@ -100,15 +100,17 @@ t.section('התקנה ופינוי גרסאות');
   t.eq('מטמון קליפה אחד', names.length, 1);
   t.ok('בשם עם גרסה', /shell-v\d+/.test(names[0]), names[0]);
   const c = await sw.caches.open(names[0]);
-  t.eq('כל קבצי הקליפה', (await c.keys()).length, 5);
+  t.eq('כל קבצי הקליפה', (await c.keys()).map((req) => new URL(req.url).pathname), [
+    '/', '/index.html', '/app.js', '/sol-mcp-browser.js', '/style.css', '/icon.svg',
+  ]);
 
   // גרסה ישנה + תיבת השיתוף
-  sw.caches.store.set('rtl-claude-shell-v1', new Map());
-  sw.caches.store.set('rtl-claude-share', new Map([['x', new Response('ממתין')]]));
+  sw.caches.store.set('sol-shell-v1', new Map());
+  sw.caches.store.set('sol-share', new Map([['x', new Response('ממתין')]]));
   await sw.fire('activate', {});
   const after = await sw.caches.keys();
-  t.ok('הגרסה הישנה נמחקה', !after.includes('rtl-claude-shell-v1'), after);
-  t.ok('תיבת השיתוף שרדה', after.includes('rtl-claude-share'), after);
+  t.ok('הגרסה הישנה נמחקה', !after.includes('sol-shell-v1'), after);
+  t.ok('תיבת השיתוף שרדה', after.includes('sol-share'), after);
   t.ok('הגרסה הנוכחית נשארה', after.some((n) => /shell-v\d+/.test(n)), after);
 }
 
@@ -154,7 +156,7 @@ t.section('שיתוף מאפליקציה אחרת');
   t.eq('מפנה לדף', res.status, 303);
   t.eq('עם סימון שיתוף', res.headers.get('location'), ORIGIN + '/?share=1');
 
-  const box = await sw.caches.open('rtl-claude-share');
+  const box = await sw.caches.open('sol-share');
   const text = await (await box.match('/__share/text')).text();
   t.eq('כותרת, טקסט וקישור אחד מתחת לשני', text, 'כותרת\nהטקסט ששותף\nhttps://example.com/a');
   const keys = (await box.keys()).map((k) => new URL(k.url).pathname);
@@ -165,7 +167,7 @@ t.section('שיתוף מאפליקציה אחרת');
   const fd2 = new FormData();
   fd2.set('text', 'שיתוף שני');
   await sw.fire('fetch', { request: new Request(ORIGIN + '/share', { method: 'POST', body: fd2 }) });
-  const box2 = await sw.caches.open('rtl-claude-share');
+  const box2 = await sw.caches.open('sol-share');
   const keys2 = (await box2.keys()).map((k) => new URL(k.url).pathname);
   t.eq('רק השיתוף האחרון בתיבה', keys2, ['/__share/text']);
   t.eq('והוא החדש', await (await box2.match('/__share/text')).text(), 'שיתוף שני');

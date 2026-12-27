@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Sol · סטטיסטיקות שימוש</title>
+  <meta name="theme-color" content="#f1f2f4" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0e1117" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" href="/favicon.png" type="image/png" sizes="32x32" />
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/stats.css" />
+</head>
+<body class="stats">
+<div class="st-ambient-mesh" aria-hidden="true"></div>
+<div class="st-grid-pattern" aria-hidden="true"></div>
+<main class="st">
+  <header class="st-head">
+    <div class="st-head-bar">
+      <a class="st-back" href="/">
+        <svg class="st-back-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        <span>חזרה לשיחות</span>
+      </a>
+      <div class="st-head-actions">
+        <div class="st-live-badge">
+          <span class="live-dot"></span>
+          <span class="live-label">טלמטריה חיה</span>
+        </div>
+        <button type="button" id="themeToggle" class="theme-toggle" aria-label="החלף מצב תצוגה" title="החלף בין מצב כהה לבהיר">
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="st-head-hero">
+      <div class="st-title-group">
+        <div class="st-title-row">
+          <h1>סטטיסטיקות שימוש</h1>
+          <span class="st-hero-tag">מרכז בקרה</span>
+        </div>
+        <p class="st-subtitle">ניטור ביצועים, צריכת טוקנים, זמני תגובה ועלויות מודלים בזמן אמת</p>
+      </div>
+
+      <div class="st-ctl">
+        <div class="seg" id="rangeSeg" role="group" aria-label="טווח זמן">
+          <button type="button" data-range="7">7 ימים</button>
+          <button type="button" data-range="30" aria-pressed="true">30 יום</button>
+          <button type="button" data-range="90">90 יום</button>
+          <button type="button" data-range="0">הכול</button>
+        </div>
+        <div class="seg" id="metricSeg" role="group" aria-label="מדד">
+          <button type="button" data-metric="tokens" aria-pressed="true">טוקנים</button>
+          <button type="button" data-metric="cost">עלות</button>
+          <button type="button" data-metric="turns">תורות</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="st-note-strip">
+    <span class="st-note-ic" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+    </span>
+    <p class="st-note" id="note" aria-live="polite"></p>
+  </div>
+
+  <section class="chips" id="chips" aria-label="תובנות"></section>
+  <section class="kpis" id="kpis" aria-label="סיכום"></section>
+
+  <div class="sec-divider">
+    <div class="sec-h-group">
+      <h2 class="sec-h">לפי ספק</h2>
+      <span class="sec-sub">התפלגות וביצועים לפי מנוע AI</span>
+    </div>
+  </div>
+  <section class="provs" id="provs" aria-label="ספקים"></section>
+
+  <section class="grid">
+    <article class="card wide reveal" data-r="timeline">
+      <div class="card-top">
+        <div class="card-title-wrap">
+          <h2>פעילות לאורך זמן</h2>
+          <span class="card-badge">יומי</span>
+        </div>
+      </div>
+      <div class="chart-host" id="timeline"></div>
+      <div class="legend" id="legend"></div>
+    </article>
+
+    <article class="card c5 reveal" data-r="donut">
+      <div class="card-top">
+        <div class="card-title-wrap">
+          <h2>חלוקה לפי ספק</h2>
+          <span class="card-badge">נתח יחסי</span>
+        </div>
+      </div>
+      <div id="donut"></div>
+    </article>
+
+    <article class="card c7 reveal" data-r="models">
+      <div class="card-top">
+        <div class="card-title-wrap">
+          <h2>המודלים המובילים</h2>
+          <span class="card-badge">לפי צריכה</span>
+        </div>
+      </div>
+      <div id="models"></div>
+    </article>
+
+    <article class="card wide reveal" data-r="heat">
+      <div class="card-top">
+        <div class="card-title-wrap">
+          <h2>קצב שימוש · שעה ביום × יום בשבוע</h2>
+          <span class="card-badge">מפת חום 24/7</span>
+        </div>
+      </div>
+      <div id="heat"></div>
+    </article>
+
+    <article class="card wide reveal" data-r="sess">
+      <div class="card-top">
+        <div class="card-title-wrap">
+          <h2>התנהגות בסשנים</h2>
+          <span class="card-badge">עומק שיחה</span>
+        </div>
+      </div>
+      <div id="sess"></div>
+    </article>
+
+    <article class="card wide reveal" data-r="table">
+      <div class="card-top">
+        <div class="card-title-wrap">
+          <h2>טבלת ספקים</h2>
+          <span class="card-badge">סיכום מספרי</span>
+        </div>
+      </div>
+      <div id="table" class="tbl-wrap"></div>
+    </article>
+  </section>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script src="/stats.js"></script>
+<script src="/sol-mcp-browser.js"></script>
+</body>
+</html>

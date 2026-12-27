@@ -23,7 +23,6 @@ const MAX_ARTIFACT = 200 * 1024;        // תקרת גודל התוצר
 const CEILING_WARN = 0.9;               // ממנה והלאה מזהירים מראש, לפני שנחסמים
 const MAX_TURNS = 30;
 const MIN_TURNS = 2;
-const NOTE_KEEP = 3;                    // כמה הערות מפקח נשמרות לתצוגה
 const TURN_TIMEOUT_MS = 12 * 60 * 1000; // תור שלא החזיר כלום — נחשב כישלון קריאה
 const MAX_FULL_TEXT = 60 * 1024;        // התשובה הגולמית שנשמרת לכרטיס "תשובה מלאה"
 const MAX_GOAL = 8000;
@@ -262,7 +261,7 @@ module.exports = function createDuet(D) {
     let s = D.sessions.get(id);
     if (!s) {
       s = D.newSession(id);
-      s.duetRole = role;                       // reapIdle מדלג על אלה
+      s.actorRole = role;                      // reapIdle מדלג על אלה
       s.relay = (frame) => onActorFrame(run, role, frame);
     }
     return s;
@@ -347,7 +346,7 @@ module.exports = function createDuet(D) {
       run.wait = w;
 
       s.turnProduced = false;
-      s.limitHint = '';
+      s.limitSignal = null;
       if (!D.writeStdin(s, { type: 'user', message: { role: 'user', content: message } })) {
         w.fail('כתיבה לתהליך נכשלה');
         return;

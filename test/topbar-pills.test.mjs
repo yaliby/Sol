@@ -13,7 +13,7 @@ if (!findBrowser()) {
 const t = runner('סרגל עליון ובוררים בדפדפן');
 
 const CONV = {
-  id: 'topbar-1', title: 'כותרת שאסור שתופיע בסרגל', cwd: '/tmp/rtl-claude', draft: 'שורה\nשנייה',
+  id: 'topbar-1', title: 'כותרת שאסור שתופיע בסרגל', cwd: '/tmp/Sol', draft: 'שורה\nשנייה',
   cost: 0, createdAt: Date.now() - 1000, updatedAt: Date.now(), rev: 1,
   messages: [{ role: 'user', text: 'שלום' }],
 };
@@ -118,6 +118,7 @@ try {
 
   t.section('מחשב — הבוררים פרוסים בשורה, בלי כפתור תפריט');
   {
+    await page.waitFor('document.getElementById("model").previousElementSibling?.classList.contains("mp-btn")');
     await page.send('Emulation.setDeviceMetricsOverride', {
       width: 1280, height: 800, deviceScaleFactor: 1, mobile: false,
     });

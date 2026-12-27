@@ -4,6 +4,7 @@
  */
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import http from 'node:http';
 import { runner } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
@@ -93,3 +94,54 @@ t.section('הממשק מפריד הגדרות');
   t.ok('שליחה נושאת local', /function turnPayloadExtras\(/.test(app) && /\.\.\.turnPayloadExtras\(\)/.test(app));
   t.ok('תזמון נושא local', /isLocalModel\(model\.value\) \? \{ local: localExtrasPayload\(\)/.test(app));
 }
+
+t.section('מחובר מוצג גם בלי תשובת פינג');
+{
+  const hits = { models: 0, chat: 0 };
+  const fake = http.createServer((req, res) => {
+    const url = (req.url || '').split('?')[0];
+    if (req.method === 'GET' && url.endsWith('/models')) {
+      hits.models += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ data: [
+        { id: 'qwen-local' },
+        { id: 'text-embedding-nomic' },
+      ] }));
+      return;
+    }
+    if (req.method === 'POST' && url.endsWith('/chat/completions')) {
+      hits.chat += 1;
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Engine protocol startup was aborted' } }));
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  const prev = process.env.LOCAL_BASE_URL;
+  const prevOmni = process.env.OMNIROUTE_BASE_URL;
+  const prevProbe = process.env.OMNIROUTE_HEALTH_PROBE;
+  process.env.OMNIROUTE_BASE_URL = '';
+  process.env.OMNIROUTE_HEALTH_PROBE = '1';
+  await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  const { port } = fake.address();
+  process.env.LOCAL_BASE_URL = `http://127.0.0.1:${port}/v1`;
+  try {
+    const p = loadProviders().find((x) => x.id === 'local');
+    t.ok('הספק המקומי נבנה', !!p);
+    const listed = await p.fetchModels();
+    t.eq('הרשימה השמישה בלי הטמעה', listed && listed.map((m) => m.id), ['local/qwen-local']);
+    t.eq('הבורר מציג אותו בלי פינג', p.getModels().map((m) => m.id), ['local/qwen-local']);
+    t.eq('לא נשלחה בדיקת שיחה', hits.chat, 0);
+    t.eq('השרת נשאל על המודלים', hits.models > 0, true);
+  } finally {
+    await new Promise((resolve) => fake.close(() => resolve()));
+    if (prev === undefined) delete process.env.LOCAL_BASE_URL;
+    else process.env.LOCAL_BASE_URL = prev;
+    if (prevOmni === undefined) delete process.env.OMNIROUTE_BASE_URL;
+    else process.env.OMNIROUTE_BASE_URL = prevOmni;
+    if (prevProbe === undefined) delete process.env.OMNIROUTE_HEALTH_PROBE;
+    else process.env.OMNIROUTE_HEALTH_PROBE = prevProbe;
+  }
+}
+
+t.done();

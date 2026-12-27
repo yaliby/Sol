@@ -252,10 +252,12 @@ t.section('סולם הניסיונות לא שבר את התיקונים הקי�
   }
   {
     // התור הסתיים בשרת בזמן שהמסך עוד מציג «עובד»
-    const { calls, api } = build({ fetchImpl: () => okState({ seq: 99 }), busy0: true });
+    const { clock, calls, api } = build({ fetchImpl: () => okState({ seq: 99 }), busy0: true });
     await api.crossCheck('auto');
     const fixed = calls.dlog.find((d) => d.tag === 'check.done').data.fixed;
     t.eq('שני התיקונים נרשמים', fixed, ['הושלמו עדכונים שהוחמצו', 'התור כבר הסתיים בשרת']);
+    await clock.advance(2600);
+    t.eq('סנכרון איטי משאיר את התור פתוח עד הגעת ההשלמה', api.peek().busy, true);
   }
   {
     const { calls, api } = build({ fetchImpl: () => okState(), wsState: 3 });

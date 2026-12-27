@@ -1,3 +1,4 @@
+const { makeChatTitle } = require('./lib/chat-title');
 /* ==========================================================================
    גשר ל-cursor-agent
    --------------------------------------------------------------------------
@@ -22,6 +23,7 @@
    ========================================================================== */
 'use strict';
 
+const spawnWorker = require('./lib/spawn-worker');
 const { spawn, execFile } = require('child_process');
 const { EventEmitter } = require('events');
 const https = require('https');
@@ -31,6 +33,7 @@ const os = require('os');
 const fs = require('fs');
 const crypto = require('crypto');
 
+const mcpSelect = require('./lib/mcp-select');
 const BIN = process.env.CURSOR_AGENT_BIN || 'cursor-agent';
 /** כל מזהי המודלים של Cursor נושאים את הקידומת הזו לאורך כל המערכת: היא מה
  *  שמבדיל אותם ממודל Anthropic ישיר בעל אותו שם, והיא הבסיס ל-transportOf. */
@@ -65,7 +68,7 @@ const permArgs = (mode) => {
 /* ==========================================================================
    רשימת המודלים
    ========================================================================== */
-const MODELS_CACHE = path.join(os.homedir(), '.claude', 'rtl-claude', 'cursor-models.json');
+const MODELS_CACHE = path.join(os.homedir(), '.claude', 'sol', 'cursor-models.json');
 
 /**
  * המשפחה שאליה שייך מודל של Cursor, לפי מזההו. החלוקה הזו אינה קישוט: גם אחרי
@@ -292,7 +295,7 @@ function dashboardRaw(method, route, cookie, body) {
     const headers = {
       Cookie: 'WorkosCursorSessionToken=' + cookie,
       Accept: 'application/json',
-      'User-Agent': 'rtl-claude',
+      'User-Agent': 'Sol',
     };
     // POST לדשבורד דורש Origin של cursor.com — בלעדיו חוזר ‎Invalid origin‎.
     if (method !== 'GET' && method !== 'HEAD') {
@@ -612,6 +615,22 @@ class CursorChild extends EventEmitter {
     // בתור מיד אחרי אירוע ה-result, ואילו אירוע ה-close של התהליך מגיע רק
     // אחריו — בלי ההמתנה הזו כל פרומפט משורשר היה נדחה כ"תור כבר רץ".
     this.pending = null;
+    // Cursor קורא את ~/.cursor/mcp.json של הבית, בלי דגל בחירה. בלי הבית
+    // הזמני הזה כל הרצה מעלה את כל השרתים שבקובץ — גם כשסומן רק אחד.
+    this.mcpHome = null;
+    if (Array.isArray(opts.mcp)) {
+      try {
+        const servers = mcpSelect.cursorServers(opts.mcp, opts.cwd, os.homedir(), opts.mcpInjected);
+        this.mcpHome = mcpSelect.cursorHome(os.homedir(), servers);
+      } catch (e) {
+        this._err('[sol] הכנת שרתי MCP ל-Cursor נכשלה: ' + e.message + '\n');
+      }
+    }
+  }
+
+  /** ה-PID של התור שרץ עכשיו. בין תורות אין תהליך — החיקוי עצמו אינו תהליך מערכת. */
+  get pid() {
+    return (this.turn && this.turn.pid) || 0;
   }
 
   _line(obj) {
@@ -690,14 +709,14 @@ class CursorChild extends EventEmitter {
     try {
       const src = block.source || {};
       if (src.type !== 'base64' || !src.data) return null;
-      const dir = this.opts.imageDir || path.join(os.tmpdir(), 'rtl-claude-uploads');
+      const dir = this.opts.imageDir || path.join(os.tmpdir(), 'sol-uploads');
       fs.mkdirSync(dir, { recursive: true });
       const ext = IMG_EXT[src.media_type] || 'png';
       const file = path.join(dir, `ca-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}.${ext}`);
       fs.writeFileSync(file, Buffer.from(src.data, 'base64'));
       return file;
     } catch (e) {
-      this._err('[rtl-claude] כתיבת תמונה זמנית נכשלה: ' + e.message + '\n');
+      this._err('[sol] כתיבת תמונה זמנית נכשלה: ' + e.message + '\n');
       return null;
     }
   }
@@ -711,7 +730,7 @@ class CursorChild extends EventEmitter {
   _preamble() {
     const parts = [];
     if (this.opts.systemPrompt) parts.push(this.opts.systemPrompt);
-    if (this.opts.noTools) {
+    if (this.opts.noTools && !this.opts.allowSolMcp) {
       parts.push('No tools are available to you in this run: never call, emit, simulate or narrate a tool call. '
         + 'Answer directly from your own knowledge, and if something would genuinely require reading files, '
         + 'running commands or searching, say so plainly instead of pretending to do it.');
@@ -741,9 +760,9 @@ class CursorChild extends EventEmitter {
 
     let child;
     try {
-      child = spawn(BIN, args, { cwd: o.cwd, env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawnWorker(BIN, args, { cwd: o.cwd, env: this._env(), stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) {
-      this._err('[rtl-claude] הפעלת cursor-agent נכשלה: ' + e.message + '\n');
+      this._err('[sol] הפעלת cursor-agent נכשלה: ' + e.message + '\n');
       this._syntheticResult(true, 'הפעלת cursor-agent נכשלה: ' + e.message);
       return;
     }
@@ -764,7 +783,7 @@ class CursorChild extends EventEmitter {
       }
     });
     child.stderr.on('data', (d) => this._err(d.toString()));
-    child.on('error', (e) => { this._err('[rtl-claude] cursor-agent: ' + e.message + '\n'); });
+    child.on('error', (e) => { this._err('[sol] cursor-agent: ' + e.message + '\n'); });
     child.on('close', (code, signal) => {
       this.turn = null;
       // תהליך שנגמר בלי result הוא תור שנשאר פתוח לנצח מבחינת השרת. כאן הוא
@@ -791,6 +810,14 @@ class CursorChild extends EventEmitter {
     });
   }
 
+  _env() {
+    // opts.env: סביבה בלי מפתחות הספקים שנטענו מ-.env (ראו childEnv בשרת)
+    const base = this.opts.env || process.env;
+    if (!this.mcpHome) return base;
+    // ה-HOME הזמני רק מחליף את רשימת ה-MCP; ההתחברות של Cursor יושבת ב-~/.config/cursor
+    return { ...base, HOME: this.mcpHome, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config') };
+  }
+
   /** קטיעת התור הרץ. ההקשר לא נפגע — הוא שמור אצל Cursor, וה-resume הבא ימשיך. */
   interrupt() { if (this.turn) { try { this.turn.kill('SIGTERM'); } catch {} } }
 
@@ -798,6 +825,10 @@ class CursorChild extends EventEmitter {
     const signal = sig || 'SIGTERM';
     this.closed = true;
     this.pending = null;
+    if (this.mcpHome) {
+      try { fs.rmSync(this.mcpHome, { recursive: true, force: true }); } catch {}
+      this.mcpHome = null;
+    }
     if (this.turn) { try { this.turn.kill(signal); } catch {} this.turn = null; }
     // היציאה מדווחת עם האות שהרג, ולא כיציאה נקייה. זה מה שמאפשר לשרת להבדיל
     // בין "עצרת" (SIGINT) לבין נפילה — אותה הבחנה בדיוק שהוא עושה ל-Claude,
@@ -1067,7 +1098,7 @@ function listSessions(cwd) {
       const db = path.join(dir, 'store.db');
       out.push({
         id,
-        title: (titleFromStore(db) || 'שיחת Cursor').slice(0, 80),
+        title: (() => { const raw = titleFromStore(db); return raw ? makeChatTitle(raw, 40) : 'שיחת Cursor'; })(),
         turns: countTurns(db), mtime, agent: 'cursor',
       });
     }
@@ -1076,23 +1107,69 @@ function listSessions(cwd) {
   return out.slice(0, 40);
 }
 
+/**
+ * שורה של ‎cursor-agent mcp list‎. ה-CLI מדפיס ‎`${id}: ${status}`‎, והסטטוס
+ * הוא אחת מ: ready, requires_authentication, loading, disabled,
+ * "not loaded (needs approval)", או ‎`Error: …`‎. ה-id יכול להכיל מקף,
+ * רווח, או נקודתיים (‎plugin:playwright:playwright‎). ‎`Error:`‎ עצמו מכיל
+ * נקודתיים, אז חותכים עליו לפני הנקודתיים האחרונות — אחרת השם נחתך או נזרק.
+ * שורה שאינה סטטוס מוכר אינה שרת.
+ */
+function parseCursorMcpLine(line) {
+  const errAt = line.search(/:\s*Error\b/i);
+  if (errAt > 0) {
+    const name = line.slice(0, errAt).trim();
+    const detail = line.slice(errAt).replace(/^:\s*/, '').trim();
+    if (name && detail) return { name, detail };
+  }
+  const m = line.match(/^(.*):\s+(\S.*)$/);
+  if (!m) return null;
+  const name = m[1].trim();
+  const detail = m[2].trim();
+  if (!name || !detail) return null;
+  if (!cursorStatusKnown(detail)) return null;
+  return { name, detail };
+}
+
+function cursorStatusKnown(detail) {
+  // "not loaded (needs approval)" נגמר בסוגר, אז גבול מילה אחריו לא תופס.
+  if (/^not loaded \(needs approval\)/i.test(detail)) return true;
+  if (/^(?:ready|requires_authentication|loading|disabled|connected|disconnected)\b/i.test(detail)) return true;
+  if (/^(?:✔|✓|✗|✘)/.test(detail)) return true;
+  return /error|fail|disconnect|pending|disabled/i.test(detail);
+}
+
+function cursorMcpFailed(detail) {
+  // כישלון לפני הצלחה: ‎Disconnected‎ מכיל את ‎connected‎.
+  return /fail|error|disconnect|✗|✘|disabled|pending|approval|requires_authentication|not loaded|loading/i.test(detail);
+}
+
+/** הפלט של ‎cursor-agent mcp list‎ → אותה צורה שהפאנל מצפה לה. */
+function parseCursorMcpList(stdout) {
+  const text = String(stdout || '').replace(/\x1b\[[0-9;]*m/g, '');
+  // "No MCP servers configured (expected in .cursor/mcp.json…)" היא הודעת
+  // מצב, לא שורת שרת — בלי הדילוג הזה היא הייתה מופיעה כשרת בשם "No".
+  if (/^\s*No MCP servers/i.test(text)) return [];
+  const out = [];
+  for (const raw of text.split('\n')) {
+    const row = parseCursorMcpLine(raw.trim());
+    if (!row) continue;
+    out.push({
+      name: row.name,
+      detail: row.detail,
+      status: cursorMcpFailed(row.detail) ? 'failed' : 'connected',
+      agent: 'cursor',
+    });
+  }
+  return out;
+}
+
 /** שרתי ה-MCP שמוגדרים ל-Cursor, באותו מבנה שבו מוצגים אלה של Claude. */
 function mcpList() {
   return new Promise((resolve) => {
     execFile(BIN, ['mcp', 'list'], { timeout: 15000 }, (err, stdout) => {
       if (err || !stdout) return resolve([]);
-      const out = [];
-      // "No MCP servers configured (expected in .cursor/mcp.json…)" היא הודעת
-      // מצב, לא שורת שרת — בלי הדילוג הזה היא הייתה מופיעה כשרת בשם "No".
-      if (/^\s*No MCP servers/i.test(stdout)) return resolve([]);
-      for (const line of String(stdout).split('\n')) {
-        const clean = line.replace(/\x1b\[[0-9;]*m/g, '').trim();
-        const m = clean.match(/^([\w.\-]+)\s*[:–-]\s*(.+)$/);
-        if (!m) continue;
-        const status = /fail|error|disconnect|✗/i.test(m[2]) ? 'failed' : 'connected';
-        out.push({ name: m[1], detail: m[2].trim(), status, agent: 'cursor' });
-      }
-      resolve(out);
+      resolve(parseCursorMcpList(stdout));
     });
   });
 }
@@ -1193,5 +1270,5 @@ module.exports = {
   fetchUsage, usageConnected,
   listSessions, mcpList, listCommands, allowRule,
   // ליחידות בדיקה
-  _internal: { parseModels, parseCursorUsage, sessionCookie, splitDiff, Translator, CursorChild, TOOLS, resultText, collapse, splitVariant, resolveModel, realIds: () => realIds },
+  _internal: { parseModels, parseCursorUsage, sessionCookie, splitDiff, Translator, CursorChild, TOOLS, resultText, collapse, splitVariant, resolveModel, parseCursorMcpList, realIds: () => realIds },
 };

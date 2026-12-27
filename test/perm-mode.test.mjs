@@ -57,7 +57,9 @@ t.section('השרת משתמש במיפוי ולא שולח force');
 {
   t.ok('server מייבא claudeCliPerm', /require\('\.\/lib\/perm-mode'\)/.test(srv));
   t.ok('שיגור Claude עובר ב-cliPermMode', /'--permission-mode',\s*permArg/.test(srv));
-  t.ok('Cursor לא עובר את המיפוי של Claude', /s\.cliAgent === 'cursor' \? msg\.mode : cliPermMode/.test(srv));
+  t.ok('Cursor, Codex ו־Antigravity לא עוברים את המיפוי של Claude',
+    /const ownNames = \['cursor', 'codex', 'antigravity'\]\.includes\(s\.cliAgent\)/.test(srv)
+    && /const mode = ownNames \? msg\.mode : cliPermMode/.test(srv));
 }
 
 t.section('הלקוח לא שולח מצב של הסוכן השני');

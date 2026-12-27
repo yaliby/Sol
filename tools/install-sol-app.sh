@@ -31,6 +31,7 @@ Terminal=true
 Categories=Development;IDE;Utility;
 Keywords=claude;ai;coding;rtl;hebrew;
 StartupNotify=true
+StartupWMClass=sol
 EOF
 
 # Update the Exec path to use absolute path

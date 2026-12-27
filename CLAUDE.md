@@ -16,7 +16,7 @@
 **Main entry:** `server.js` (~900 lines)
 - Spawns child `claude` processes per conversation (not per device; conversations persist across connections)
 - Wraps CLI output streams and translates them to WebSocket events for all connected clients
-- Stores conversations to disk as JSON files under `~/.claude/rtl-claude/conversations/`
+- Stores conversations to disk as JSON files under `~/.claude/sol/conversations/`
 - Serves static assets with brotli compression (`lib/static-compress.js`)
 - Routes: `/api/store`, `/api/conversations/*`, `/api/config`, `/api/search`, `/api/remote/*`, `/api/rc/*`, `/api/oauth/*`
 
@@ -28,12 +28,16 @@
   - Simulates a persistent process by creating a fake child_process object
   - Compresses 223 models + effort levels down to ~78 display options
   - Maps different permission modes and handles tool rejections
+- `codex-bridge.js`: Wraps the Codex CLI (ChatGPT login, no API key). One `codex exec --json` per turn, `exec resume <thread>` for context; no deltas (items arrive whole); permissions map to sandbox modes
+  - Model and effort changes retain the thread; quota data comes from `account/rateLimits/read` through the CLI's app server
 
 **Core libraries:**
 - `lib/agent-capabilities.js`: Scans CLI for available commands (slash commands)
 - `lib/perm-mode.js`: Maps Claude Code permission modes and handles authorization flows
 - `lib/schedule.js`: Manages scheduled tasks (placeholder for future features)
 - `lib/mcp-admin.js`: MCP server management
+- `lib/sol-mcp.js`: Built-in MCP tools for HTTP, conversation actions, event watches and connected Sol tabs. Server lifecycle requests require a trusted confirmation in a Sol tab.
+- `lib/session-context.js`: Captures a portable transcript for provider switches, including unsaved turns, attachments and tool results. Session IDs retain their owning CLI through `sessionAgent` / `cliAgent`; a different CLI receives the transcript in its first prompt instead of an incompatible resume ID.
 
 ### Frontend (Browser)
 
@@ -47,7 +51,7 @@
 **Key features in app.js:**
 - Multi-conversation sidebar with auto-saved drafts per conversation
 - Model selector with search and brand icons for each provider
-- Live token counter and quota bar (Claude + Cursor)
+- Live token counter and quota bar (Claude + Cursor + Codex)
 - Permission mode selector (Approve Edits, Plan Only, Normal, No Prompts, GOD)
 - Thinking card that displays summarized reasoning (`--thinking-display summarized`)
 - Duet mode: two models taking turns on shared artifact
@@ -73,7 +77,7 @@
 
 ### Conversation Storage
 
-Conversations live in `~/.claude/rtl-claude/conversations/` as JSON files:
+Conversations live in `~/.claude/sol/conversations/` as JSON files:
 - Index loaded on startup (list + metadata)
 - Full conversation loaded only when clicked
 - Atomic writes with tmp + rename
@@ -108,7 +112,10 @@ The server can launch multiple bridges simultaneously. Each provider is a separa
 | **Claude (direct)** | CLI talks straight to api.anthropic.com | Most models, full feature support |
 | **OmniRoute** | Claude Messages API → OpenAI adapter (Docker) | Can run Gemini, GPT, DeepSeek, etc. via OpenAI model names |
 | **cursor-agent** | One-shot CLI with `--resume` for context | 78 models with effort levels, auto-resume, different permission mode handling |
+| **codex (ChatGPT)** | `codex exec --json` per turn, `exec resume` for context, login via `codex login` | Models from `codex debug models`, effort via `model_reasoning_effort`, no per-tool approval cards (Claude permission modes map to sandbox modes), built-in Sol MCP available per conversation |
+| **Antigravity CLI (Google, `agy`)** | One persistent `agy acp` per conversation (Agent Client Protocol, JSON-RPC over stdio); `session/load` resumes in a new process (replayed history is swallowed), login by running `agy` once | `antigravity-bridge.js`, prefix `agy/`, agent `antigravity`; models from `agy models` (cached; `agy/default` always listed); `session/request_permission` → regular `can_use_tool` cards (Allow / Allow always (session-scoped, in the bridge) / Deny; GOD maps to ACP `default` so every request reaches `godApprove`); Claude modes → ACP `default\|accept-edits\|auto\|plan` via `session/set_mode`; model switch via `session/set_model`; images as ACP image blocks; edit diffs from `content[].diff`; MCP selection passed in `session/new`; slash commands from `available_commands_update`; quota from `agy --print /usage --output-format json` (per model group, `/api/usage/agy`; no official API — don't call Google's internal one). agy itself auto-allows file edits inside the workspace even in `default` |
 | **Local** | OpenAI-compatible server (LM Studio, Ollama, vLLM) | Detectable at runtime, temperature + max tokens per model, no effort level |
+| **Router** (`lib/router.js`) | Not a provider: a picker entry. A planner model (chosen each time Router is picked) returns a JSON task graph; workers run in parallel in hidden sessions (`convId~router~tN`, like duet actors); read-only by default, file-writing tasks (git repos only) each get a temp git worktree and their diff is applied atomically with `git apply` (conflicts saved under `~/.claude/sol/router-patches/`); the conversation's own process merges | Plan card with approve/edit (GOD or cost under threshold auto-approves), model↔capability↔cost table in `~/.claude/sol/router-table.json`, caps, fallback to a single model |
 
 Each bridge may have its own API key, timeout, and feature flags.
 
@@ -128,6 +135,10 @@ Key test suites:
 - `contrast`: 4.5:1 WCAG ratio for all text in light + dark modes
 - `server-store`: Multi-device writes, conflict resolution, atomic persistence
 - `ws-sync`: WebSocket subscriptions, catch-up, and device presence
+- `stats`: usage ledger (`lib/stats.js`, one JSONL row per turn in `~/.claude/sol/stats-ledger.jsonl`) and the `/stats.html` page (charts, filters, 360px mobile) in real Chrome
+- `router`, `router-card`: plan validation, task graph, fake-process run (planner → workers → merge), and the card/picker/table in real Chrome
+- `sol-mcp`: picker configuration, stdio tools, headless transcript persistence, completion notices and trusted lifecycle confirmation in Chrome.
+- `provider-continuity`, `session-context`: provider handoffs, session ownership, model/effort changes within a Codex thread, and quota resumes across restarts, tested with fake CLIs and isolated storage
 
 ## Recent Work (Current Branch: `ux-optimization-run`)
 
@@ -163,7 +174,7 @@ npm run icons      # Rebuild brand icon set
 
 ## Memory and State
 
-User memory is already loaded — check `/home/yali/.claude/projects/-home-yali-Downloads-Progects-rtl-claude/memory/MEMORY.md` for:
+User memory is already loaded — check `/home/yali/.claude/projects/-home-yali-Downloads-Progects-Sol/memory/MEMORY.md` for:
 - Live server running on 4173 (only kill test servers by exact PID)
 - No git push credentials (commits land locally, user pushes manually)
 - Ongoing quota-paced autonomous upgrade task

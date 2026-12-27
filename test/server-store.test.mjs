@@ -89,7 +89,7 @@ for (let k = 0; k < 100 && !up; k++) {
 }
 if (!up) { console.error('השרת לא עלה:\n' + srvOut); cleanup(); process.exit(1); }
 
-const CONV_DIR = path.join(HOME, '.claude', 'rtl-claude', 'conversations');
+const CONV_DIR = path.join(HOME, '.claude', 'sol', 'conversations');
 const conv = (over = {}) => ({
   id: 'sim1', title: 'שיחת בדיקה', cwd: '/tmp', draft: '',
   messages: [{ role: 'user', text: 'שלום לך' }, { role: 'assistant', blocks: [{ type: 'text', text: 'שלום גם לך' }] }],
@@ -102,7 +102,7 @@ t.section('עלייה נקייה');
   const { data } = await j('GET', '/api/store');
   t.eq('מתחילים בלי שיחות', data.conversations.length, 0);
   t.eq('תיקיית האחסון היא הזמנית', data.dir, CONV_DIR);
-  t.ok('לא נגע בבית האמיתי', !fs.existsSync(path.join(os.homedir(), '.claude', 'rtl-claude', 'conversations', 'sim1.json')));
+  t.ok('לא נגע בבית האמיתי', !fs.existsSync(path.join(os.homedir(), '.claude', 'sol', 'conversations', 'sim1.json')));
 }
 
 // ---------------------------------------------------------------------------
@@ -129,6 +129,22 @@ t.section('כתיבה, קריאה, ובדיקת גרסה');
   r = await j('PUT', '/api/conversations/sim1', conv({ baseRev: 1, title: 'מעודכן' }));
   t.eq('גרסה נכונה עוברת', r.status, 200);
   t.eq('גרסה 2', r.data.rev, 2);
+}
+
+t.section('כרטיסים שנולדים בממשק שורדים שמירה (GOD, Router)');
+{
+  const blocks = [
+    { type: 'god', at: 5, items: [{ id: 'g1', tool: 'Bash', desc: 'ls', input: { command: 'ls' }, at: 4 }] },
+    { type: 'router', id: 'r1', state: 'synth', planner: 'm', choices: [{ id: 'x' }], routerModel: 'zz',
+      tasks: [{ id: 't1', title: 'א', model: 'm', status: 'ok', readOnly: false, applied: 'applied', changed: ['b.txt'] }] },
+  ];
+  const c = conv({ id: 'blk1', routerModel: 'claude-haiku', messages: [{ role: 'user', text: 'x' }, { role: 'assistant', blocks }] });
+  t.eq('נשמרה', (await j('PUT', '/api/conversations/blk1', c)).status, 200);
+  const back = (await j('GET', '/api/conversations/blk1')).data.conversation;
+  const [god, rt] = back.messages[1].blocks;
+  t.eq('יומן GOD נשמר', [god.type, god.items.length, god.items[0].input.command], ['god', 1, 'ls']);
+  t.eq('כרטיס Router נשמר עם מצב הכתיבה, בלי אפשרויות העריכה', [rt.type, rt.tasks[0].applied, rt.tasks[0].changed, 'choices' in rt], ['router', 'applied', ['b.txt'], false]);
+  t.eq('המתכנן של השיחה נשמר', back.routerModel, 'claude-haiku');
 }
 
 // ---------------------------------------------------------------------------
@@ -249,7 +265,7 @@ t.section('יומן הריצה');
 {
   const r = await j('POST', '/api/client-log', { rows: [{ at: '10:00:00.123', tag: 'sim.hello', data: { a: 1 } }] });
   t.eq('נכתב', r.status, 200);
-  const text = await (await fetch(BASE + '/api/logs?grep=' + encodeURIComponent('sim\\.hello'))).text();
+  const text = await (await fetch(BASE + '/api/logs?grep=' + encodeURIComponent('sim.hello'))).text();
   t.ok('חוזר בסינון', /sim\.hello/.test(text), text.slice(0, 300));
   t.ok('עם השעה שהמכשיר דיווח', /10:00:00\.123/.test(text), text.slice(0, 300));
   const other = await (await fetch(BASE + '/api/logs?grep=' + encodeURIComponent('אין-כזה-תג'))).text();
@@ -309,6 +325,23 @@ t.section('קוד קישור דרך המסלולים בשרת');
 }
 
 // ---------------------------------------------------------------------------
+t.section('בוררי שיחה נשמרים עם השיחה');
+{
+  let r = await j('PUT', '/api/conversations/simctl', conv({
+    id: 'simctl', model: 'opus-test', effort: 'high', permissionMode: 'plan',
+  }));
+  t.eq('נשמרה', r.status, 200);
+  t.eq('המודל בתקציר', r.data.meta.model, 'opus-test');
+  r = await j('GET', '/api/conversations/simctl');
+  t.eq('המודל בגוף', r.data.conversation.model, 'opus-test');
+  t.eq('המאמץ', r.data.conversation.effort, 'high');
+  t.eq('מצב ההרשאה', r.data.conversation.permissionMode, 'plan');
+  r = await j('PUT', '/api/conversations/simctl2', conv({ id: 'simctl2', model: '', effort: '', permissionMode: '' }));
+  t.eq('ברירת מחדל נשמרת בלי המפתחות', r.status, 200);
+  t.eq('בלי מודל ריק', r.data.meta.model, undefined);
+  t.eq('בלי מאמץ ריק', r.data.meta.effort, undefined);
+}
+
 t.section('הקליפה מוגשת');
 {
   for (const [url, re] of [['/', /<html/i], ['/app.js', /function/], ['/style.css', /composer/], ['/sw.js', /CACHE/]]) {

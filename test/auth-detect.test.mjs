@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { isAuthError } = require('../lib/auth-detect.js');
+assert.ok(isAuthError('Failed to authenticate: OAuth session expired and could not be refreshed'));
+assert.ok(isAuthError('', 401));
+assert.ok(isAuthError('', 0, 'authentication_error'));
+assert.ok(isAuthError('Invalid API key · Please run /login'));
+assert.ok(!isAuthError('API Error: 529 Overloaded'));
+assert.ok(!isAuthError('Response stalled mid-stream', 500));
+console.log('auth-detect ok');

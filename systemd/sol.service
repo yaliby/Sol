@@ -1,0 +1,20 @@
+[Unit]
+Description=Sol conversation server
+StartLimitIntervalSec=90
+StartLimitBurst=8
+
+[Service]
+Type=exec
+ExecStart=/bin/bash tools/service-start.sh
+Restart=always
+RestartSec=2s
+RestartPreventExitStatus=78
+OOMPolicy=continue
+Delegate=memory
+DelegateSubgroup=server
+KillMode=mixed
+TimeoutStopSec=12s
+UMask=0077
+
+[Install]
+WantedBy=default.target

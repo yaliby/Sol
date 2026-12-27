@@ -49,13 +49,55 @@ t.section('פענוח הפלט של claude mcp list');
   // ‎Disconnected‎ *מכיל* את ‎connected‎ — הבדיקה הזאת תפסה שרת מנותק שהוצג כמחובר
   t.eq('גם Disconnected אינו מחובר', out[2].connected, false);
   t.eq('גם error אינו מחובר', parseMcpList('x: u - connection error')[0].connected, false);
-  // סטטוס שאינו באוצר המילים של הביטוי — השורה נבלעת ולא הופכת לשרת מדומה
-  t.eq('סטטוס לא מוכר נבלע', parseMcpList('x: u - Pending').length, 0);
+  // הפקודה עצמה מכילה " - " לוגית דרך מקף צמוד (‎npx -y‎) — החיתוך הוא ב-‎ - ‎ האחרון
+  t.eq('פקודה עם מקף נשמרת', out[1].url, 'npx -y @gh/mcp');
+  // Pending ו-Disabled הם שרתים אמיתיים שלא חוברו, לא רעש
+  const pending = parseMcpList('wait: npx -y @some/mcp - \u23F8 Pending approval (run `claude` to approve)');
+  t.eq('Pending נשמר', [pending[0].name, pending[0].url, pending[0].connected], ['wait', 'npx -y @some/mcp', false]);
+  t.eq('גם המילה Pending לבדה', parseMcpList('x: u - Pending')[0].connected, false);
+  const disabled = parseMcpList('off: /opt/bin/server-mcp - \u2298 Disabled for this project (re-enable via /mcp)');
+  t.eq('Disabled נשמר עם הנתיב', [disabled[0].name, disabled[0].url, disabled[0].connected], ['off', '/opt/bin/server-mcp', false]);
+  t.eq('Needs authentication אינו מחובר', parseMcpList('auth: https://x.example/mcp - ! Needs authentication')[0].connected, false);
+  // כישלון שמכיל גם את המילה Connected — נבדק לפני ההצלחה
+  t.eq('tools fetch failed אינו מחובר', parseMcpList('t: https://x.example/mcp - ! Connected \u00B7 tools fetch failed')[0].connected, false);
+  // סטטוס שאינו באוצר המילים של ה-CLI — השורה נבלעת ולא הופכת לשרת מדומה
+  t.eq('סטטוס לא מוכר נבלע', parseMcpList('x: u - banana').length, 0);
   t.eq('ו-✔ לבדו כן', parseMcpList('x: u - ✔')[0].connected, true);
   // שורת כותרת ושורה ריקה אינן שרת, וחשוב שלא ייכנסו כשרת בשם מוזר
   t.eq('רעש נבלע', parseMcpList('Checking MCP server health...\n\n').length, 0);
   t.eq('פלט ריק', parseMcpList('').length, 0);
   t.eq('undefined לא מפיל', parseMcpList(undefined).length, 0);
+}
+
+// הפלט האמיתי של המכונה הזו: שם עם רווחים, שם עם נקודתיים, נתיב עם מקפים.
+t.section('הפלט האמיתי של claude mcp list');
+{
+  const sample = [
+    'Checking MCP server health…',
+    '',
+    'claude.ai Claude Docs: https://api.anthropic.com/v1/pages/mcp - ✔ Connected',
+    'claude.ai Google Drive: https://drivemcp.googleapis.com/mcp/v1 - ✔ Connected',
+    'claude.ai Gmail: https://gmailmcp.googleapis.com/mcp/v1 - ✔ Connected',
+    'claude.ai Google Calendar: https://calendarmcp.googleapis.com/mcp/v1 - ✔ Connected',
+    'plugin:playwright:playwright: npx @playwright/mcp@latest - ✔ Connected',
+    'blender: /home/yali/.local/share/blender-lab-mcp/bin/blender-mcp  - ✔ Connected',
+  ].join('\n');
+  const rows = parseMcpList(sample);
+  t.eq('שש שורות, בלי כותרת', rows.length, 6);
+  t.eq('השמות', rows.map((s) => s.name), [
+    'claude.ai Claude Docs',
+    'claude.ai Google Drive',
+    'claude.ai Gmail',
+    'claude.ai Google Calendar',
+    'plugin:playwright:playwright',
+    'blender',
+  ]);
+  t.eq('כולם מחוברים', rows.every((s) => s.connected), true);
+  const pw = rows.find((s) => s.name === 'plugin:playwright:playwright');
+  const bl = rows.find((s) => s.name === 'blender');
+  t.eq('playwright — הפקודה המלאה', pw.url, 'npx @playwright/mcp@latest');
+  t.eq('blender — הנתיב עד הסוף, כולל מקפים', bl.url, '/home/yali/.local/share/blender-lab-mcp/bin/blender-mcp');
+  t.eq('כתובת עם מקף בדומיין נשמרת', rows[1].url, 'https://drivemcp.googleapis.com/mcp/v1');
 }
 
 // ---------------------------------------------------------------------------
@@ -183,6 +225,24 @@ t.section('קריאה אחת ל-CLI, גם במקביל');
   clock += 31000;
   await caps.mcpList();
   t.eq('אחרי שפג — קריאה חדשה', calls, 3);
+
+  // plugin חדש: installed_plugins.json משתנה → המטמון נזרק בלי לחכות ל-TTL
+  const fsm = await import('node:fs'), osm = await import('node:os'), pm = await import('node:path');
+  const ph = fsm.mkdtempSync(pm.join(osm.tmpdir(), 'sol-plug-'));
+  fsm.mkdirSync(pm.join(ph, '.claude', 'plugins'), { recursive: true });
+  const pf = pm.join(ph, '.claude', 'plugins', 'installed_plugins.json');
+  fsm.writeFileSync(pf, '{}');
+  let pcalls = 0;
+  const pc = createAgentCaps({
+    home: ph, ttlMs: 30000,
+    execFile: (cmd, args, opts, cb) => { pcalls++; cb(null, ''); },
+  });
+  await pc.mcpList(); await pc.mcpList();
+  t.eq('בלי שינוי ב-plugins — מהמטמון', pcalls, 1);
+  fsm.writeFileSync(pf, '{"x":1}'); fsm.utimesSync(pf, new Date(), new Date(Date.now() + 5000));
+  await pc.mcpList();
+  t.eq('plugin חדש — קריאה מחדש מיד', pcalls, 2);
+  fsm.rmSync(ph, { recursive: true, force: true });
 
   // ה-CLI שאינו מותקן: ‎err‎ מלא ו-stdout ריק. עדיין רוצים את שרתי Cursor.
   const noCli = createAgentCaps({

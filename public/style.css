@@ -63,6 +63,19 @@
   /* GOD — סגול, הצד הנגדי של הגלגל מול הפטרול. כשמצב ההרשאות מאשר הכול,
      אסור שהוא ייראה כמו עוד בחירה ברשימה. */
   --god: #5b34d6; --god-soft: #ebe6fd;
+  /* הצ'אט האנונימי חולק את הסגול של GOD במקום להוסיף סגול שני (‎#6a5af0‎ / ‎#7b6cf6‎
+     הקשיחים): שני סגולים ליד פטרול, טרקוטה וענבר היו פלטה בת חמישה גוונים. */
+  --anon: var(--god); --anon-soft: var(--god-soft); --on-anon: #ffffff;
+  /* הדיו שעל משטח ‎--warn‎ מלא (כפתור «המשך עכשיו»). לבן על ענבר ‎#b9721f‎ נתן
+     3.83:1; על ‎--warn‎ הכהה יותר זה ‎≥5‎. בכהה ‎--warn‎ בהיר, ולכן הדיו כהה. */
+  --on-warn: #ffffff;
+  --ask-bg: linear-gradient(120deg, var(--accent), var(--accent-2));
+  --ask-ink: var(--on-accent); --ask-border: transparent;
+  --ask-go-bg: var(--on-accent); --ask-go-ink: var(--accent);
+  --ask-glow-lo: color-mix(in srgb, var(--accent) 35%, transparent);
+  --ask-glow-hi: color-mix(in srgb, var(--accent) 70%, transparent);
+  --ask-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 42%, transparent);
+  --ask-icon-anim: none;
   /* בידול המכסות: המדים של שני הסוכנים יושבים זה מול זה באותו חלון, ולכן
      הצבע הוא מה שמזהה אותם לפני שקוראים מילה. אלה צבעי המותג של הספקים ולא
      של Sol — Claude בטרקוטה שלו, Cursor בכחול-ים שלו — ומאז שהאקצנט יצא
@@ -73,6 +86,23 @@
   --shadow: 0 1px 3px rgba(30,38,44,.07), 0 12px 32px rgba(30,38,44,.08);
   --shadow-lg: 0 16px 48px rgba(20,28,34,.18);
   --radius: 16px;
+  /* סולם שכבות יחיד. קודם היו 27 מספרים מפוזרים, ושם נולד הבאג שבו הודעת שגיאה
+     (‎toast‎, 50) נחתה *מתחת* לעמעום של כל חלונית (90-140) — שגיאה שנזרקת בזמן
+     שחלונית פתוחה הייתה נקראת מעומעמת או לא נקראת. ההודעות הצפות הן הפריט
+     העליון בסולם, תמיד; כל חלונית חדשה נכנסת *מתחתיהן*. */
+  --z-dock: 8;            /* פסי מצב מעל התמליל, פס ההתקדמות */
+  --z-popover: 20;        /* חלונית ההגדרות */
+  --z-sticky: 30;         /* שכבת גרירה */
+  --z-menu: 60;           /* תפריט השלמה */
+  --z-menu-fixed: 80;     /* בורר מודל צף במגע */
+  --z-drawer-scrim: 89;
+  --z-drawer: 90;
+  --z-modal: 100;         /* חלונית כללית */
+  --z-modal-top: 110;     /* מכסה — נפתחת גם מעל חלונית כללית */
+  --z-palette: 120;       /* לוח פקודות ובוררי מודלים */
+  --z-dialog: 130;        /* אישור/הנחיה — מעל כל חלונית שמפעילה אותו */
+  --z-lightbox: 140;
+  --z-toast: 200;
   --serif: "Tiempos Text", "Frank Ruhl Libre", "Noto Serif Hebrew", "Noto Serif", Georgia, ui-serif, serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
   --ui: "Inter", system-ui, -apple-system, "Segoe UI", "Assistant", "Noto Sans Hebrew", Arial, sans-serif;
@@ -89,7 +119,13 @@
   --hl-keyword: #ff7b72; --hl-builtin: #ffa657; --hl-comment: #8b949e;
   --hl-name: #7ee787; --hl-section: #79c0ff;
   --add-bg: #17281c; --add-fg: #7fc894; --del-bg: #301b15; --del-fg: #ef8069;
-  --god: #9d8cff; --god-soft: #262040;
+  --god: #9d8cff; --god-soft: #262040; --on-anon: #14102e; --on-warn: #1d1305;
+  /* פס «ממתין לתשובה» בכהה: משטח כהה עם קצה אקצנט בהיר ודיו רגיל, והפעימה על
+     האייקון בלבד. גוש מנטה בהיר על ממשק כהה היה הדבר הבוהק ביותר על המסך. */
+  --ask-bg: var(--accent-soft); --ask-ink: var(--text); --ask-border: color-mix(in srgb, var(--accent) 70%, transparent);
+  --ask-go-bg: var(--accent); --ask-go-ink: var(--on-accent);
+  --ask-glow-lo: transparent; --ask-glow-hi: transparent; --ask-shadow: var(--shadow-sm);
+  --ask-icon-anim: askIcon 1.6s ease-in-out infinite;
   --claude: #d97757; --claude-soft: #392b23;
   --cursor: #6bb9d6; --cursor-soft: #172b33;
   --shadow-sm: 0 1px 2px rgba(0,0,0,.3); --shadow: 0 1px 3px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.32); --shadow-lg: 0 18px 52px rgba(0,0,0,.55);
@@ -106,7 +142,13 @@
   --hl-keyword: #ff7b72; --hl-builtin: #ffa657; --hl-comment: #8b949e;
   --hl-name: #7ee787; --hl-section: #79c0ff;
   --add-bg: #17281c; --add-fg: #7fc894; --del-bg: #301b15; --del-fg: #ef8069;
-  --god: #9d8cff; --god-soft: #262040;
+  --god: #9d8cff; --god-soft: #262040; --on-anon: #14102e; --on-warn: #1d1305;
+  /* פס «ממתין לתשובה» בכהה: משטח כהה עם קצה אקצנט בהיר ודיו רגיל, והפעימה על
+     האייקון בלבד. גוש מנטה בהיר על ממשק כהה היה הדבר הבוהק ביותר על המסך. */
+  --ask-bg: var(--accent-soft); --ask-ink: var(--text); --ask-border: color-mix(in srgb, var(--accent) 70%, transparent);
+  --ask-go-bg: var(--accent); --ask-go-ink: var(--on-accent);
+  --ask-glow-lo: transparent; --ask-glow-hi: transparent; --ask-shadow: var(--shadow-sm);
+  --ask-icon-anim: askIcon 1.6s ease-in-out infinite;
   --claude: #d97757; --claude-soft: #392b23;
   --cursor: #6bb9d6; --cursor-soft: #172b33;
   --shadow-sm: 0 1px 2px rgba(0,0,0,.3); --shadow: 0 1px 3px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.32); --shadow-lg: 0 18px 52px rgba(0,0,0,.55);
@@ -139,6 +181,13 @@ body {
   transition: grid-template-columns .2s ease;
 }
 .app.side-collapsed { grid-template-columns: 0 0 1fr; }
+/* סרגל מכווץ הוא רוחב אפס — אבל עד כה הוא נשאר גלוי ונגיש ל-Tab: שתים-עשרה
+   פקדים בלתי נראים שאפשר היה להפעיל בלי לראות. visibility:hidden (באיחור של
+   אורך המעבר, כדי לא לחתוך את האנימציה) מוציא אותם מסדר המקלדת ומעץ הנגישות. */
+.app.side-collapsed .sidebar { visibility: hidden; transition: visibility 0s .2s; }
+/* ... חוץ ממצב «פס סמלים» (opt-in): שם הסרגל נשאר בן 56px עם סמל לכל יעד. */
+.app.side-collapsed.side-rail { grid-template-columns: 56px 0 1fr; }
+.app.side-collapsed.side-rail .sidebar { visibility: visible; transition: none; }
 .app.side-resizing { transition: none; cursor: col-resize; }
 .app.side-resizing * { cursor: col-resize !important; user-select: none !important; }
 
@@ -175,6 +224,7 @@ body {
   font-size: 14.5px; padding: 9px 8px; border-radius: 10px; cursor: pointer; transition: background .12s, color .12s;
 }
 .nav-row:hover { background: var(--panel-2); color: var(--text); }
+a.nav-row { text-decoration: none; }
 /* עמודה קבועה לאייקון — כל השורות נשענות על אותו קו ימני כמו ה-wordmark */
 .nav-ic {
   width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
@@ -200,18 +250,27 @@ body {
   overscroll-behavior: contain;
 }
 .conv-list { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 1px; }
-.conv { display: flex; align-items: center; gap: 8px; padding: 8px 8px; border-radius: 9px; cursor: pointer; color: var(--text-dim); font-size: 13.5px; transition: background .12s, color .12s; }
+.conv { display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 9px; cursor: pointer; color: var(--text-dim); font-size: 13.5px; transition: background .12s, color .12s; }
+/* כפתור הפתיחה ממלא את השורה כולה (הריפוד עבר אליו, כדי שכל השורה תהיה יעד לחיצה). */
+.conv .c-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 0;
+  background: transparent; border: none; border-radius: 9px; color: inherit; font: inherit;
+  text-align: start; cursor: pointer;
+}
+.conv .c-main:focus-visible { outline-offset: -2px; }
 .conv:hover { background: var(--panel-2); color: var(--text); }
 .conv.active { background: var(--panel-2); color: var(--text); }
 .conv .c-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; text-align: start; }
-.conv .c-del { opacity: 0; border: none; background: transparent; color: var(--text-faint); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 5px; border-radius: 6px; flex: none; transition: opacity .12s, color .12s; }
-.conv:hover .c-del { opacity: 1; }
+.conv .c-del { opacity: 0; border: none; background: transparent; color: var(--text-faint); cursor: pointer; font-size: 16px; line-height: 1; padding: 4px 6px; border-radius: 6px; flex: none; display: grid; place-items: center; transition: opacity .12s, color .12s; }
+.conv .c-del svg { width: 13px; height: 13px; }
+/* פוקוס מקלדת על השורה (או על כפתור המחיקה עצמו) חושף את המחיקה, כמו ריחוף.
+   בלי זה הפוקוס נחת על כפתור שקוף — טבעת המיקוד דעכה יחד איתו. */
+.conv:hover .c-del, .conv:focus-within .c-del, .conv .c-del:focus-visible { opacity: 1; }
 .conv .c-del:hover { color: var(--danger); background: var(--danger-soft); }
 
 .side-foot { padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--border-soft); }
 .mini { background: transparent; border: none; color: var(--text-dim); border-radius: 8px; padding: 6px 8px; font-size: 12.5px; cursor: pointer; font-family: var(--ui); }
 .mini:hover { color: var(--text); background: var(--panel-2); }
-.ver { font-size: 11px; color: var(--text-faint); }
 
 /* ===== ראשי ===== */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; background: var(--bg); }
@@ -236,9 +295,9 @@ body {
 .topbar.tight #findBtn { display: none; }
 .topbar.tight #remoteBtn:not(.on) { display: none; }
 .topbar.tight #moreBtn { display: grid; }
-.topbar.tight .presence { font-size: 0; padding: 3px 7px; }
-.topbar.tight .presence::before { content: "⛓" attr(data-n); font-size: 11px; }
-.topbar.tight .presence[data-mode="view"]::before { content: "👁" attr(data-n); font-size: 11px; }
+.topbar.tight .presence { padding: 3px 7px; }
+.topbar.tight .presence .pr-txt { display: none; }
+.topbar.tight .presence .pr-n { display: inline; }
 .topbar.tight .save-dot:not(.error) { display: none; }
 .title-wrap { flex: 1; display: flex; align-items: center; gap: 9px; min-width: 0; }
 /* הכותרת והנקודה נשארות ב-DOM (שינוי שם מלוח הפקודות / לחיצה ארוכה, ו-setStatus
@@ -275,25 +334,42 @@ body.busy .status-pill {
   animation: pillPulse 1.1s ease-in-out infinite;
 }
 @keyframes pillPulse { 50% { box-shadow: 0 0 0 1px var(--accent), 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); } }
+/* ניתוק/שגיאת חיבור. בלי הכלל הזה הפסיל נשאר בירוק «תקין» גם כשהטקסט אומר
+   «מנותק» — צבע שמכריז הצלחה מעל מילה שמכריזה תקלה. הכלל חזק גם מ-‎body.busy‎:
+   תור שרץ בשרת בזמן ניתוק הוא עדיין ניתוק, ולא «מעבד…» ורוד. */
+.status-pill[data-state="off"],
+body.busy .status-pill[data-state="off"] {
+  color: var(--danger); background: var(--danger-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
+  animation: none;
+}
 
 /* ---------- פס התקדמות עליון (אינדטרמיניסטי) ---------- */
 .top-progress {
-  position: absolute; top: 0; inset-inline: 0; height: 3px; z-index: 30;
+  position: absolute; top: 0; inset-inline: 0; height: 3px; z-index: var(--z-dock);
   overflow: hidden; background: transparent; opacity: 0; transition: opacity .25s;
   pointer-events: none;
 }
 .top-progress > span {
-  position: absolute; inset-block: 0; inline-size: 40%; inset-inline-start: -40%;
+  /* מונפש ב-transform ולא ב-inset: מאפיין פריסה בכל פריים מכריח reflow לכל הסרגל. */
+  position: absolute; inset-block: 0; inline-size: 40%; inset-inline-start: 0;
   background: linear-gradient(90deg, transparent, var(--accent-2), var(--accent), var(--accent-2), transparent);
   border-radius: 999px;
 }
 body.busy .top-progress { opacity: 1; }
 body.busy .top-progress > span { animation: topSlide 1.15s cubic-bezier(.4,0,.2,1) infinite; }
-@keyframes topSlide { 0% { inset-inline-start: -45%; } 100% { inset-inline-start: 105%; } }
+/* --flip הוא כיוון הציר: transform פיזי, ו-RTL מתחיל מהקצה הימני. */
+html { --flip: 1; }
+html[dir="rtl"] { --flip: -1; }
+@keyframes topSlide {
+  0%   { transform: translateX(calc(var(--flip) * -100%)); }
+  100% { transform: translateX(calc(var(--flip) * 260%)); }
+}
 
 /* הגדרות */
-.settings { position: absolute; top: 54px; inset-inline-end: 16px; z-index: 20; width: min(340px, 90vw); max-height: min(72vh, calc(100dvh - 80px)); overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); animation: pop .16s ease; }
+.settings { position: absolute; top: 54px; inset-inline-end: 16px; z-index: var(--z-popover); width: min(340px, 90vw); max-height: min(72vh, calc(100dvh - 80px)); overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); animation: pop .16s ease; }
 @keyframes pop { from { opacity: 0; transform: translateY(-6px); } }
+.settings .set-field { display: flex; flex-direction: column; gap: 5px; }
 .settings label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-dim); font-weight: 600; }
 .settings input, .settings select { font-family: var(--ui); font-size: 14px; font-weight: 400; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; }
 .cwd-row { display: flex; gap: 6px; align-items: stretch; }
@@ -314,7 +390,22 @@ body.busy .top-progress > span { animation: topSlide 1.15s cubic-bezier(.4,0,.2,
 /* שורת ההתרעות: מתג + כפתורי פעולה + חיווי מצב, באותה שפה של שאר ההגדרות */
 .settings .set-row { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
 .settings .switch-row { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
-.settings .switch-row input { width: 16px; height: 16px; padding: 0; accent-color: var(--accent); cursor: pointer; flex: none; }
+/* מתג אמיתי (appearance:none) ולא תיבת סימון — השורות נקראות switch-row. האות
+   נשארת input[type=checkbox], ולכן מקלדת וקורא מסך לא משתנים. */
+.settings .switch-row input {
+  appearance: none; -webkit-appearance: none; position: relative;
+  width: 32px; height: 18px; padding: 0; flex: none; cursor: pointer;
+  border-radius: 999px; background: var(--border); border: 1px solid var(--text-faint);
+  transition: background .15s, border-color .15s;
+}
+.settings .switch-row input::after {
+  content: ""; position: absolute; top: 2px; inset-inline-start: 2px;
+  width: 12px; height: 12px; border-radius: 50%; background: var(--text-faint);
+  transition: inset-inline-start .15s, background .15s;
+}
+.settings .switch-row input:checked { background: var(--accent); border-color: var(--accent); }
+.settings .switch-row input:checked::after { inset-inline-start: 16px; background: var(--on-accent); }
+@media (prefers-reduced-motion: reduce) { .settings .switch-row input, .settings .switch-row input::after { transition: none; } }
 .settings .switch-row input:disabled { cursor: not-allowed; opacity: .5; }
 /* מתג שאי-אפשר להפעיל אותו כרגע — נשאר קריא (ההסבר למה הוא כבוי יושב
    ב-hint שמתחתיו) אבל מפסיק להיראות כמו משהו שמחכה ללחיצה */
@@ -417,7 +508,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .md a { color: var(--accent); text-underline-offset: 2px; }
 .md blockquote { margin: 0 0 .75em; padding: .25em 1em; border-inline-start: 3px solid var(--accent); color: var(--text-dim); }
 .md hr { border: none; border-top: 1px solid var(--border); margin: 1.25em 0; }
-.md img { max-width: 100%; border-radius: 10px; }
+.md img { max-width: 100%; border-radius: 10px; cursor: zoom-in; }
 
 .md :not(pre) > code { font-family: var(--mono); font-size: .87em; direction: ltr; unicode-bidi: isolate; background: var(--code-bg); border: 1px solid var(--border-soft); border-radius: 6px; padding: .1em .38em; }
 .code-wrap { position: relative; margin: 0 0 .85em; }
@@ -426,7 +517,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 /* הקוד LTR ותחילת השורה משמאל. inset-inline-end בממשק עברי נוחת משמאל
    ומכסה את התווים הראשונים. right פיזי + ריפוד עליון משאירים את הכפתור
    בפינה בלי לדרוס טקסט — בטלפון הוא תמיד גלוי, לא רק בריחוף. */
-.copy-btn { position: absolute; top: 9px; right: 9px; font-family: var(--ui); font-size: 11px; background: var(--panel); color: var(--text-dim); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; cursor: pointer; opacity: 0; transition: opacity .14s, color .12s; z-index: 2; }
+.copy-btn { position: absolute; top: 9px; right: 9px; font-family: var(--ui); font-size: 12px; background: var(--panel); color: var(--text-dim); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; cursor: pointer; opacity: 0; transition: opacity .14s, color .12s; z-index: 2; }
 .code-wrap > pre, .code-wrap > .mermaid-box { padding-top: 40px; }
 .code-wrap:hover .copy-btn, .code-wrap:focus-within .copy-btn { opacity: 1; }
 .copy-btn:hover { color: var(--text); border-color: var(--accent); }
@@ -445,18 +536,134 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 /* ===== כרטיסי כלים ===== */
 .tool { border: 1px solid var(--border); background: var(--panel); border-radius: 12px; margin: 6px 0; overflow: hidden; }
+.tool-wrap.suppressed > .tool { display: none !important; }
+.tool-wrap.suppressed:not(:has(.msg-img)) { display: none; }
+.msg-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.msg-imgs:empty { display: none; margin: 0; }
+.msg-img {
+  display: block; padding: 0; margin: 0; border: 1px solid var(--border);
+  background: var(--bg); border-radius: 12px; overflow: hidden; cursor: zoom-in;
+  max-width: min(340px, 100%); line-height: 0;
+}
+.msg-img img {
+  display: block; width: auto; height: auto;
+  max-width: min(340px, 100%); max-height: 260px; object-fit: contain;
+}
+.bubble .msg-imgs:first-child { margin-top: 0; }
+.lightbox {
+  position: fixed; inset: 0; z-index: var(--z-lightbox);
+  display: grid; place-items: center;
+  background: color-mix(in srgb, #000 78%, transparent);
+  padding: 28px 18px;
+}
+.lightbox.hidden { display: none; }
+.lightbox img {
+  max-width: min(1100px, 94vw); max-height: min(88vh, 920px);
+  border-radius: 14px; box-shadow: var(--shadow-lg); background: var(--panel);
+}
+.lb-x {
+  position: absolute; top: 14px; inset-inline-end: 14px;
+  width: 40px; height: 40px; border: none; border-radius: 50%;
+  background: var(--panel); color: var(--text); font-size: 22px; line-height: 1;
+  cursor: pointer; box-shadow: var(--shadow);
+}
+.lb-x:hover { color: var(--danger); }
+.lb-dl {
+  position: absolute; top: 14px; inset-inline-end: 62px;
+  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow); text-decoration: none;
+}
+.lb-dl:hover { color: var(--accent); }
+.lb-dl .gi, .fc-btn .gi { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* תמונה שהעותק שלה נמחק, או סוג שהדפדפן לא מצייר (TIFF/HEIC) */
+.msg-img.gone { cursor: default; line-height: 1.4; padding: 10px 14px; display: flex; gap: 10px; align-items: center; }
+.msg-img.gone .img-gone { font-size: 12.5px; color: var(--text-faint); }
+.msg-img.gone .img-gone-dl { font-size: 12.5px; color: var(--accent); }
+
+/* ===== קובץ שהמודל מסר ===== */
+.file-card {
+  display: flex; align-items: center; gap: 8px; margin: 8px 0; max-width: min(460px, 100%);
+  border: 1px solid var(--border); background: var(--panel); border-radius: 12px; padding: 6px 8px 6px 10px;
+}
+.file-card.err { border-style: dashed; opacity: .85; }
+.file-card .fc-main {
+  display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;
+  background: none; border: none; padding: 2px; margin: 0; font: inherit; color: inherit; text-align: start; border-radius: 9px;
+}
+.file-card button.fc-main { cursor: pointer; }
+.file-card button.fc-main:hover .fc-name { color: var(--accent); }
+.file-card .fc-icon {
+  width: 40px; height: 40px; flex: none; border-radius: 9px; overflow: hidden; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+.file-card .fc-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.file-card .fc-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.file-card .fc-info { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.file-card .fc-name { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+.file-card .fc-meta { font-size: 11.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+.file-card.err .fc-meta { color: var(--danger); white-space: normal; }
+.file-card .fc-actions { display: flex; gap: 6px; flex: none; }
+.fc-btn {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 11px;
+  font-family: var(--ui); font-size: 12.5px; font-weight: 600; color: var(--text); text-decoration: none; cursor: pointer;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 9px; transition: background .12s, border-color .12s;
+}
+.fc-btn:hover { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 520px) { .file-card .fc-dl span { display: none; } }
+
+.fviewer {
+  position: fixed; inset: 0; z-index: var(--z-lightbox); display: grid; place-items: center;
+  background: color-mix(in srgb, #000 70%, transparent); padding: 22px 14px;
+}
+.fviewer.hidden { display: none; }
+.fv-panel {
+  width: min(1100px, 96vw); height: min(90vh, 960px); display: flex; flex-direction: column;
+  background: var(--panel); border-radius: 14px; box-shadow: var(--shadow-lg); overflow: hidden;
+}
+.fv-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+.fv-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.fv-name { font-weight: 650; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fv-meta { font-size: 11.5px; color: var(--text-faint); }
+.fv-x {
+  width: 36px; height: 36px; border: none; border-radius: 9px; background: transparent; color: var(--text-faint); cursor: pointer;
+  display: grid; place-items: center;
+}
+.fv-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+.fv-x .gi { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.fv-body { flex: 1; min-height: 0; overflow: auto; background: var(--bg); }
+.fv-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.fv-pre { margin: 0; padding: 14px 16px; font: 12.5px/1.55 var(--mono); direction: ltr; text-align: left; white-space: pre; tab-size: 4; }
+.fv-pre code { background: none; padding: 0; }
+.fv-md { padding: 16px 20px; }
+.fv-audio, .fv-video { display: grid; place-items: center; padding: 16px; }
+.fv-body video { max-width: 100%; max-height: 100%; }
+.fv-body audio { width: min(520px, 92%); }
+.fv-note { padding: 24px; color: var(--text-faint); text-align: center; }
+@media (max-width: 600px) { .fv-open { display: none; } .fv-panel { height: 92vh; } }
 .tool > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 9px; padding: 9px 13px; font-size: 13px; }
 .tool > summary::-webkit-details-marker { display: none; }
 .tool .ticon { width: 22px; height: 22px; border-radius: 7px; flex: none; display: grid; place-items: center; font-size: 12px; background: var(--accent-soft); color: var(--accent); }
 .tool .tname { font-family: var(--mono); font-weight: 700; color: var(--text); direction: ltr; flex: none; }
 .tool .tprev { color: var(--text-dim); font-family: var(--mono); font-size: 12px; direction: ltr; unicode-bidi: isolate; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; text-align: left; }
-.tool .tstatus { flex: none; font-size: 11px; padding: 2px 9px; border-radius: 20px; font-weight: 600; }
+.tool .tstatus { flex: none; font-size: 12px; padding: 2px 9px; border-radius: 20px; font-weight: 600; }
 .tool .tstatus.run { background: var(--accent-soft); color: var(--accent); }
 .tool .tstatus.ok { background: var(--good-soft); color: var(--good); }
 .tool .tstatus.err { background: var(--danger-soft); color: var(--danger); }
 /* תג הסוכן ברשימת השיחות — נייטרלי בכוונה, הוא מידע ולא אזהרה */
 .conv .c-agent { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .02em;
   padding: 1px 6px; border-radius: 20px; background: var(--accent-soft); color: var(--accent); }
+/* נקודה על שיחה שיש לה תהליך חי: דופקת רק כשהתור באמת רץ */
+.conv .c-run {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--text-faint);
+}
+.conv .c-run.on { background: var(--good); box-shadow: 0 0 0 3px var(--good-soft); }
+@media (prefers-reduced-motion: no-preference) {
+  .conv .c-run.on { animation: proc-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes proc-pulse {
+  50% { box-shadow: 0 0 0 5px transparent; }
+}
 
 /* דחיית הרשאה של Cursor אינה שגיאה אלא החלטה — ולכן היא צהובה ולא אדומה */
 .tool .tstatus.rej { background: var(--warn-soft, rgba(214,158,46,.16)); color: var(--warn, #b7791f); }
@@ -476,7 +683,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tool .chev { color: var(--text-faint); transition: transform .15s; flex: none; }
 .tool[open] .chev { transform: rotate(90deg); }
 .tool .tbody { border-top: 1px solid var(--border-soft); padding: 11px 13px; }
-.tool .tlabel { font-size: 11px; color: var(--text-faint); font-weight: 600; margin: 0 0 4px; }
+.tool .tlabel { font-size: 12px; color: var(--text-faint); font-weight: 600; margin: 0 0 4px; }
 /* חשיבה מוצפנת — אין תוכן להציג, רק הערה */
 .think-empty { margin: 0; color: var(--text-faint); font-size: 12.5px; font-style: italic; }
 .tool .tlabel + .tlabel, .tool pre + .tlabel, .tool .diff + .tlabel,
@@ -717,6 +924,8 @@ body.just-done .composer-card { animation: doneRing 1.3s ease-out; }
    שמכיר את השמות "Claude" או "Cursor" יותר מפעם אחת. */
 .src-claude { --src: var(--claude); --src-soft: var(--claude-soft); }
 .src-cursor { --src: var(--cursor); --src-soft: var(--cursor-soft); }
+.src-antigravity { --src: #b8337f; --src-soft: color-mix(in srgb, #b8337f 15%, var(--panel)); }
+.src-codex { --src: #16866b; --src-soft: color-mix(in srgb, #16866b 15%, var(--panel)); }
 
 .cu-src {
   flex: none; appearance: none; cursor: pointer; font: inherit;
@@ -848,6 +1057,17 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
   overflow: visible;
 }
 .model-dock-pop .pill-wrap { width: auto; }
+/* ארבעה בוררים (הרשאות · מודל · מאמץ · MCP) כבר לא נכנסים ב-768–1100px:
+   הם היו flex:none ולכן גלשו מתחת לכפתור השליחה. מאפשרים להם להתכווץ עם
+   שלוש נקודות במקום לחפוף. */
+.model-dock-pop .pill-wrap { flex: 0 1 auto; min-width: 0; }
+/* שורש הבעיה: העוטף הוא גם ‎.pill-wrap‎ (flex:none, inline-flex), והכלל הזה
+   בא אחרי ‎display: contents‎ שלמעלה ודורס אותו — כך הבוררים לא היו חלק מה-flex
+   של הדוק ולא יכלו להתכווץ. */
+@media (min-width: 761px) {
+  .model-dock > .model-dock-trigger { display: contents; }
+}
+.model-dock-pop .pill { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .pill-row {
   display: flex; align-items: center; gap: 8px;
   flex: 0 1 auto; min-width: 0;
@@ -917,7 +1137,7 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
 
 /* ===== מודאל ניצול מכסה — חלון צף גדול במרכז ===== */
 .usage-overlay {
-  position: fixed; inset: 0; z-index: 110;
+  position: fixed; inset: 0; z-index: var(--z-modal-top);
   display: grid; place-items: center;
   padding: 28px 20px;
   background: color-mix(in srgb, #000 52%, transparent);
@@ -992,7 +1212,7 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
 }
 .usage-block { margin-bottom: 28px; }
 .usage-block:last-child { margin-bottom: 0; }
-#usageWeeklyMeters, #usageCursorMeters { display: flex; flex-direction: column; gap: 18px; }
+#usageWeeklyMeters, #usageCursorMeters, #usageCodexMeters { display: flex; flex-direction: column; gap: 18px; }
 #usageSessionBlock:empty, #usageCursorMeters:empty { display: none; }
 .usage-agent .usage-block { margin-bottom: 20px; }
 .usage-agent .usage-block:last-of-type { margin-bottom: 0; }
@@ -1083,7 +1303,8 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
 .hidden { display: none !important; }
 
 /* toasts */
-.toasts { position: fixed; bottom: 20px; inset-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+.toasts { position: fixed; bottom: 20px; inset-inline-end: 20px; display: flex; flex-direction: column; gap: 8px; z-index: var(--z-toast); pointer-events: none; }
+.toasts > * { pointer-events: auto; }
 .toast { background: var(--panel); border: 1px solid var(--border); border-inline-start: 3px solid var(--accent); border-radius: 11px; padding: 10px 14px; font-size: 13px; box-shadow: var(--shadow-lg); max-width: 340px; unicode-bidi: plaintext; animation: toastin .2s ease; }
 .toast.err { border-inline-start-color: var(--danger); }
 @keyframes toastin { from { opacity: 0; transform: translateY(8px); } }
@@ -1092,7 +1313,7 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
 .att-strip { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 8px 2px; }
 .att-strip.hidden { display: none; }
 .att-chip { display: flex; align-items: center; gap: 9px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 6px 8px; max-width: 258px; }
-.att-chip .thumb { width: 34px; height: 34px; border-radius: 7px; flex: none; background: var(--bg); display: grid; place-items: center; color: var(--text-faint); font-size: 15px; overflow: hidden; }
+.att-chip .thumb { width: 34px; height: 34px; border-radius: 7px; flex: none; background: var(--bg); display: grid; place-items: center; color: var(--text-faint); font-size: 15px; overflow: hidden; cursor: zoom-in; }
 .att-chip .thumb img, .m-att .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .att-chip .thumb svg, .m-att .thumb svg {
   width: 16px; height: 16px; fill: none; stroke: currentColor;
@@ -1140,7 +1361,9 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
   color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
   padding: 10px 12px; unicode-bidi: plaintext;
 }
-.sched-form textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+/* מיקוד: טבעת מלאה (מהכלל הגלובלי של :focus-visible) *ועוד* גבול באקצנט. עד כה כאן נשאר
+   רק גבול של 50% אקצנט מעל גבול אפור — ניגודיות רחוקה מ-3:1, כלומר שדה ממוקד לא נראה. */
+.sched-form textarea:focus { border-color: var(--accent); }
 .sched-when { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sched-field { display: grid; gap: 5px; min-width: 0; }
 .sched-field span { font-size: 12px; font-weight: 600; color: var(--text-dim); }
@@ -1149,7 +1372,7 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
   border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-width: 0;
 }
 .sched-field input:focus, .sched-field select:focus {
-  outline: none; border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  border-color: var(--accent);
 }
 .sched-pills { display: flex; flex-wrap: wrap; gap: 8px; }
 .sched-pills .pill-wrap { flex: 1 1 140px; min-width: 0; }
@@ -1170,7 +1393,7 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
 .m-att .ma-path { font-family: var(--mono); font-size: 9.5px; direction: ltr; unicode-bidi: isolate; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* אזור גרירה */
-.dropzone { position: absolute; inset: 8px; z-index: 30; display: grid; place-items: center; border: 2.5px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--accent-soft) 78%, transparent); backdrop-filter: blur(2px); pointer-events: none; }
+.dropzone { position: absolute; inset: 8px; z-index: var(--z-sticky); display: grid; place-items: center; border: 2.5px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--accent-soft) 78%, transparent); backdrop-filter: blur(2px); pointer-events: none; }
 .dropzone.hidden { display: none; }
 .dropzone .dz { text-align: center; color: var(--accent); }
 .dropzone .dz .dzi { display: grid; place-items: center; margin: 0 auto; }
@@ -1203,7 +1426,7 @@ body.dictating .composer-card { box-shadow: 0 0 0 1.5px var(--accent), var(--sha
 .pbtn { font-family: inherit; font-size: 13px; font-weight: 550; padding: 8px 16px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; transition: filter .12s, transform .08s; }
 .pbtn:active { transform: scale(.96); }
 .pbtn.allow { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.pbtn.always { background: var(--good); border-color: var(--good); color: var(--on-accent); }
+.pbtn.always { border-color: var(--accent); }
 .pbtn.deny { background: var(--panel); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
 .pbtn:hover { filter: brightness(1.05); }
 .perm-verdict { font-size: 13px; font-weight: 600; color: var(--text-dim); }
@@ -1228,6 +1451,53 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .god-body { padding: 0 10px 8px; }
 .god-row { background: var(--panel); }
 .god-row .god-time { flex: none; font-size: 11px; color: var(--text-faint); font-family: var(--mono); direction: ltr; }
+
+/* ---------- Router: כרטיס תוכנית והתקדמות לכל משימה ---------- */
+.router-card { border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); background: color-mix(in srgb, var(--accent-soft) 40%, var(--panel)); border-radius: 12px; margin: 6px 0 10px; overflow: hidden; }
+.router-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 13px; font-size: 13.5px; }
+.router-state { font-size: 12px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 2px 8px; border-radius: 6px; }
+.router-card[data-state="planning"] .router-state,
+.router-card[data-state="running"] .router-state,
+.router-card[data-state="synth"] .router-state { animation: routerPulse 1.6s ease-in-out infinite; }
+@keyframes routerPulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .router-card .router-state { animation: none !important; } }
+.router-meta { margin-inline-start: auto; font-size: 12px; color: var(--text-dim); }
+.router-note, .router-warn { padding: 0 13px 6px; font-size: 12.5px; color: var(--text-dim); }
+.router-warn { color: var(--warn); }
+.router-missing { display: grid; gap: 6px; padding: 0 13px 8px; }
+.router-q { display: grid; gap: 4px; font-size: 13px; }
+.router-q input { font: inherit; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); }
+.router-assume { font-size: 12px; color: var(--text-dim); }
+.router-tasks { display: grid; gap: 4px; padding: 0 8px 8px; }
+.router-task { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; }
+.router-task > summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; font-size: 13px; list-style: none; }
+.router-task > summary::-webkit-details-marker { display: none; }
+.rt-status { flex: none; font-size: 11.5px; font-weight: 600; color: var(--text-dim); min-width: 4.5em; }
+.router-task[data-status="running"] .rt-status { color: var(--accent); }
+.router-task[data-status="ok"] .rt-status { color: var(--ok, var(--accent)); }
+.router-task[data-status="failed"] .rt-status { color: var(--danger); }
+.rt-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-meta { flex: none; font-size: 11.5px; color: var(--text-dim); }
+.rt-body { display: grid; gap: 6px; padding: 0 10px 10px; font-size: 13px; }
+.rt-body pre { white-space: pre-wrap; font-family: var(--mono); font-size: 12px; margin: 4px 0 0; max-height: 240px; overflow: auto; }
+.rt-prompt { font: 12.5px/1.5 var(--mono); padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); resize: vertical; }
+.rt-on-wrap { display: flex; align-items: center; gap: 6px; }
+.rt-model { justify-self: start; max-width: 100%; }
+.rt-files { font-family: var(--mono); font-size: 11.5px; direction: ltr; unicode-bidi: isolate; word-break: break-all; }
+@media (max-width: 600px) { .rt-meta { display: none; } }
+
+/* ---------- Router: טבלת המודלים ---------- */
+.router-table { display: grid; gap: 10px; }
+.router-hint { margin: 0; font-size: 12.5px; color: var(--text-dim); }
+.router-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.router-limits label { display: grid; gap: 4px; font-size: 12.5px; }
+.router-limits input, .router-filter, .router-models input[type="text"], .router-models input[type="number"] { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--text); min-width: 0; }
+.router-scroll { max-height: 50vh; overflow: auto; border: 1px solid var(--border); border-radius: 9px; }
+.router-models { width: 100%; border-collapse: collapse; font-size: 13px; }
+.router-models th { position: sticky; top: 0; background: var(--panel-2); text-align: start; font-weight: 600; padding: 6px 8px; }
+.router-models td { padding: 4px 8px; border-top: 1px solid var(--border); }
+.router-models .rm-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.router-models input[type="number"] { width: 5.5em; }
 
 /* כפתור חי בפס «עובד…» — נפתח בלייב, לא מחכים לסוף התור */
 .god-live-btn {
@@ -1265,7 +1535,7 @@ option.opt-god { color: var(--god); font-weight: 700; }
 
 /* ---------- תפריט השלמה (סלאש / קבצים) ---------- */
 .composer-card { position: relative; }
-.ac-menu { position: absolute; inset-inline: 6px; bottom: calc(100% + 8px); max-height: 300px; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 6px; z-index: 60; }
+.ac-menu { position: absolute; inset-inline: 6px; bottom: calc(100% + 8px); max-height: 300px; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 6px; z-index: var(--z-menu); }
 .ac-head { font-size: 10.5px; letter-spacing: .04em; color: var(--text-faint); padding: 4px 10px 6px; text-transform: uppercase; }
 .ac-empty { padding: 10px 12px; font-size: 13px; color: var(--text-dim); }
 .ac-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; cursor: pointer; font-size: 13.5px; }
@@ -1276,13 +1546,15 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .ac-badge { font-size: 10px; color: var(--text-faint); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; margin-inline-start: auto; flex: none; }
 
 /* ---------- מודאל ---------- */
-.modal-overlay { position: fixed; inset: 0; background: color-mix(in srgb, #000 42%, transparent); display: grid; place-items: center; z-index: 100; padding: 24px; }
+.modal-overlay { position: fixed; inset: 0; background: color-mix(in srgb, #000 42%, transparent); display: grid; place-items: center; z-index: var(--z-modal); padding: 24px; }
 .modal-card { width: min(560px, 100%); max-height: 80vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-lg); overflow: hidden; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--border-soft); }
 .modal-head strong { font-size: 15.5px; }
 .modal-body { overflow-x: clip; overflow-y: auto; padding: 14px 18px 18px; min-width: 0; }
 .modal-note { font-size: 12.5px; color: var(--text-dim); margin-bottom: 12px; line-height: 1.5; unicode-bidi: isolate; direction: rtl; text-align: start; }
-.modal-empty { font-size: 13px; color: var(--text-faint); text-align: center; padding: 24px 0; font-family: var(--mono); direction: ltr; }
+/* מצב ריק הוא משפט בעברית ולא פלט דיבוג: גופן הממשק וכיוון RTL, אחרת הנקודה
+   הסופית נוחתת בקצה הלא נכון והרווחים נמתחים כבמונוספייס. */
+.modal-empty { font-size: 13.5px; color: var(--text-faint); text-align: center; padding: 28px 12px; font-family: var(--ui); direction: rtl; text-wrap: balance; }
 
 /* סשנים */
 .sess-row { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--border-soft); border-radius: 12px; margin-bottom: 8px; transition: border-color .12s; }
@@ -1329,7 +1601,7 @@ option.opt-god { color: var(--god); font-weight: 700; }
   padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
   background: var(--panel); color: var(--text); min-width: 0;
 }
-.mcp-field input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
+.mcp-field input:focus { border-color: var(--accent); }
 .mcp-kind, .mcp-target {
   font: inherit; font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--border); background: var(--panel); color: var(--text-dim);
@@ -1386,6 +1658,66 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .rc-chk { width: 15px; height: 15px; accent-color: var(--accent); }
 .rc-num { width: 78px; }
 .rc-cwd { flex: 1; min-width: 140px; }
+/* ---------- תהליכי ילד של סשן ---------- */
+.proc-tree { display: grid; gap: 6px; }
+.proc-h { font-size: 12px; font-weight: 700; color: var(--text-dim); margin-top: 4px; }
+.proc-row {
+  display: grid; justify-items: start; gap: 3px;
+  padding: 8px 10px; border: 1px solid var(--border-soft); border-radius: 10px;
+  background: var(--panel-2);
+}
+.proc-top { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.proc-kind {
+  flex: none; font-size: 10px; font-weight: 700; letter-spacing: .02em;
+  padding: 2px 7px; border-radius: 999px;
+  background: var(--panel); color: var(--text-dim); border: 1px solid var(--border-soft);
+}
+.proc-kind.mcp { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.proc-kind.agent { color: var(--good); background: var(--good-soft); border-color: transparent; }
+.proc-kind.shell { color: var(--text); }
+.proc-name { font-size: 13.5px; font-weight: 650; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proc-meta { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 2px 8px; font-size: 11.5px; color: var(--text-faint); }
+.proc-pid, .proc-via { direction: ltr; unicode-bidi: isolate; font-family: var(--mono); font-size: 11px; }
+.proc-empty { font-size: 12.5px; color: var(--text-dim); line-height: 1.5; }
+
+/* ---------- כרטיס תהליכים בתוך השיחה ---------- */
+.proc-dock {
+  max-width: 760px; margin: 10px auto 14px; padding: 0 24px;
+  display: grid; gap: 6px;
+}
+.proc-dock .dock-head, .proc-dock .dock-body {
+  border: 1px solid var(--border-soft); background: var(--panel-2); border-radius: 12px;
+}
+.dock-head {
+  display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 8px 12px;
+  font: inherit; font-size: 13px; font-weight: 650; color: var(--text); cursor: pointer; text-align: start;
+}
+.dock-head:hover { border-color: var(--accent); }
+.dock-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); animation: dockPulse 1.8s ease-in-out infinite; }
+@keyframes dockPulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dock-dot { animation: none; } }
+.dock-title { flex: 1; }
+.dock-chev { color: var(--text-dim); }
+.dock-body { display: grid; gap: 8px; padding: 8px; }
+.dock-row { display: grid; gap: 5px; padding: 8px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border-soft); }
+.dock-row.paused { border-style: dashed; opacity: .85; }
+.dock-row .proc-top { flex-wrap: wrap; }
+.dock-row .proc-meta { margin-inline-start: auto; align-items: center; }
+.dock-state { font-weight: 650; color: var(--text-dim); }
+.dock-cmd { direction: ltr; unicode-bidi: isolate; text-align: left; font-family: var(--mono); font-size: 11px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.dock-btn {
+  min-height: 30px; padding: 4px 11px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 600;
+  color: var(--text); background: var(--panel-2); border: 1px solid var(--border-soft); cursor: pointer;
+}
+.dock-btn:hover:not(:disabled) { border-color: var(--accent); }
+.dock-btn:disabled { opacity: .5; cursor: progress; }
+.dock-btn.stop { color: var(--warn); }
+.dock-btn.kill { color: var(--danger); }
+@media (max-width: 640px) {
+  .proc-dock { padding: 0 14px; }
+  .dock-btn { min-height: 44px; padding: 8px 14px; }
+}
 .rc-sessions { display: grid; gap: 6px; }
 .rc-sess {
   display: flex; align-items: center; gap: 9px; padding: 7px 10px;
@@ -1486,11 +1818,11 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .side-search { padding: 4px 16px 8px; }
 .side-search input { width: 100%; font-family: var(--ui); font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 7px 11px; transition: border-color .12s; }
 .side-search input::placeholder { color: var(--text-faint); }
-.side-search input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.conv-group { font-size: 10.5px; font-weight: 600; color: var(--text-faint); letter-spacing: .3px; padding: 11px 11px 4px; }
+.side-search input:focus { border-color: var(--accent); }
+.conv-group { font-size: 12px; font-weight: 600; color: var(--text-faint); letter-spacing: .3px; padding: 11px 11px 4px; }
 .conv-group:first-child { padding-top: 4px; }
 .conv .c-title { flex: 1; }
-.conv .c-time { font-size: 10px; color: var(--text-faint); font-variant-numeric: tabular-nums; flex: none; opacity: 1; transition: opacity .12s; }
+.conv .c-time { font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; flex: none; opacity: 1; transition: opacity .12s; }
 .conv:hover .c-time { opacity: 0; }
 .conv .c-del { position: static; }
 .conv .c-rename { width: 100%; font-family: var(--ui); font-size: 13.5px; color: var(--text); background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; padding: 2px 7px; unicode-bidi: plaintext; }
@@ -1505,13 +1837,15 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .suggest .s-ic { margin-inline-end: 8px; font-size: 15px; }
 
 /* ---------- לוח פקודות (Ctrl/Cmd+K) ---------- */
-.palette-overlay { position: fixed; inset: 0; background: color-mix(in srgb, #000 38%, transparent); display: grid; align-items: start; justify-items: center; padding: 12vh 20px 20px; z-index: 120; }
+.palette-overlay { position: fixed; inset: 0; background: color-mix(in srgb, #000 38%, transparent); display: grid; align-items: start; justify-items: center; padding: 12vh 20px 20px; z-index: var(--z-palette); }
 .palette-overlay.hidden { display: none; }
 .palette-card { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-lg); overflow: hidden; animation: pop .14s ease; }
 .palette-card input { width: 100%; box-sizing: border-box; border: none; border-bottom: 1px solid var(--border-soft); background: transparent; color: var(--text); font-family: var(--ui); font-size: 16px; padding: 15px 18px; }
 .palette-card input:focus { outline: none; }
 .palette-list { max-height: 52vh; overflow-y: auto; padding: 8px; }
 .pl-group { font-size: 10.5px; color: var(--text-faint); letter-spacing: .04em; padding: 8px 10px 4px; text-transform: uppercase; }
+.mp-kind { display: inline-block; margin-inline-start: 7px; padding: 0 6px; border-radius: 6px; font-size: 9.5px; font-weight: 700; letter-spacing: .06em; line-height: 16px; vertical-align: 1px; border: 1px solid var(--border, currentColor); color: var(--text-dim); text-transform: none; unicode-bidi: isolate; }
+.mp-kind.cli { color: var(--accent); background: var(--accent-soft); }
 .pl-item { display: flex; align-items: center; gap: 11px; padding: 9px 11px; border-radius: 9px; cursor: pointer; font-size: 14px; color: var(--text); }
 .pl-item.sel, .pl-item:hover { background: var(--accent-soft); }
 .pl-item .pl-ic { width: 22px; text-align: center; color: var(--accent); flex: none; }
@@ -1549,6 +1883,7 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .mp-fav-chip .mp-name { flex: 1; min-width: 0; }
 .mp-fav-chip .mp-fav { flex: none; }
 .mp-cols { column-width: 250px; column-gap: 18px; column-rule: 1px solid var(--border-soft); }
+.mp-cols .mp-grp.keep { break-inside: avoid; }
 .mp-cols .pl-group { break-after: avoid; break-inside: avoid; padding-top: 12px; direction: rtl; unicode-bidi: isolate; }
 /* בעמודה צרה אין מקום לשם ולמזהה זה לצד זה — השם מקבל את כל הרוחב והמזהה
    יורד לשורה שנייה. בלי זה שני השדות היו נלחמים על אותם 250 פיקסלים ושניהם
@@ -1556,7 +1891,7 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .mp-cols .pl-item { break-inside: avoid; display: grid; grid-template-columns: 18px 1fr 20px; align-items: center; column-gap: 8px; padding: 7px 10px; }
 .mp-cols .pl-item .pl-ic { width: auto; }
 .mp-cols .pl-item .pl-sub { grid-column: 2; margin-inline-start: 0; max-width: 100%; white-space: nowrap;
-  unicode-bidi: isolate; text-align: start; }
+  overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; text-align: start; }
 .mp-item { gap: 8px; }
 /* המודל הפעיל היה מסומן ב-✓ במשבצת האייקון; שם יושב עכשיו הסימן של המותג,
    ולכן הסימון עבר לפס אקצנט בקצה השורה ולשם מודגש — בלי לגזול עמודה. */
@@ -1567,6 +1902,12 @@ option.opt-god { color: var(--god); font-weight: 700; }
      בתוך עמודת ‎1fr‎ רחבה, והשם נדבק לכוכב בשמאל במקום לסימן מימין. isolate
      משאיר את האותיות LTR אבל את היישור ל-start של השורה (ימין ב-RTL). */
   unicode-bidi: isolate; text-align: start; }
+/* שם לטיני בתא RTL נקטע מהקצה הלא נכון. הטקסט צמוד לקצה הימני וגולש שמאלה, ו-
+   text-overflow חותך את מה שגלש — כלומר את *תחילת* "Gemma 4 26B…", בדיוק החלק
+   שמבדיל בין הדגמים. עם ‎dir=auto‎ (נקבע ב-JS) קופסה של שם לטיני היא LTR וגולשת
+   ימינה: הקטע נופל בסוף השם. ‎text-align: right‎ פיזי בכוונה — הוא שומר על
+   השם צמוד לסימן המותג שבימין גם כשהקופסה LTR, במקום להיצמד לכוכב. */
+.mp-name[dir="auto"], .mp-item .pl-sub[dir="auto"] { text-align: right; }
 .mp-item .pl-sub { max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
 .mp-fav {
   appearance: none; border: 0; background: transparent; padding: 0; margin: 0;
@@ -1623,10 +1964,12 @@ option.opt-god { color: var(--god); font-weight: 700; }
   filter: brightness(1.04);
   box-shadow: 0 4px 15px color-mix(in srgb, var(--accent) 46%, transparent);
 }
+/* «אשר תמיד» הוא ההחלטה הקבועה, ולכן היא משנית: מתאר בצבע האקצנט בלי מילוי.
+   «אשר» (חד־פעמי) נשאר הכפתור המלא — בכהה שני הפסטלים הירקרקים נבדלו בגוון קל. */
 .pbtn.always {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--good) 82%, #fff), var(--good));
-  border-color: transparent; box-shadow: 0 2px 9px color-mix(in srgb, var(--good) 30%, transparent);
+  background: transparent; color: var(--accent); border: 1.5px solid var(--accent); box-shadow: none;
 }
+.pbtn.always:hover { background: var(--accent-soft); filter: none; }
 .send:disabled { box-shadow: none; }
 .send.queueing {
   background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border);
@@ -1709,12 +2052,14 @@ option.opt-god { color: var(--god); font-weight: 700; }
    ========================================================================== */
 
 /* ---------- מכשירים מחוברים ---------- */
-.presence {
-  font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+.presence { display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
   color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
   white-space: nowrap;
 }
 .presence.hidden { display: none; }
+.presence .gi { width: 13px; height: 13px; }
+.presence .pr-n { display: none; font-variant-numeric: tabular-nums; }
 /* מכשיר משני — הלחיצה היא הדרך לקחת את כתיבת הדיסק בלי לשלוח הודעה */
 .presence[data-mode="view"] {
   cursor: pointer;
@@ -1743,14 +2088,19 @@ option.opt-god { color: var(--god); font-weight: 700; }
   transition: background .12s, border-color .12s;
 }
 .notify-chip:hover { background: color-mix(in srgb, var(--warn) 22%, transparent); border-color: var(--warn); }
-.notify-chip svg { width: 13px; height: 13px; flex: none; }
+.notify-chip svg {
+  width: 13px; height: 13px; flex: none;
+  /* בלי הארבע שורות האלה ה-SVG נצבע במילוי שחור מלא (‎fill‎ ברירת המחדל) —
+     גוש שחור שכמעט אינו נראה בכהה, ובטלפון, כשהטקסט מוסתר, הוא כל מה שנשאר. */
+  fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
 .notify-chip.hidden { display: none; }
 /* בטלפון הסרגל צפוף — האייקון לבדו נושא את המסר, והלחיצה זהה. */
 @media (max-width: 640px) { .notify-chip #notifyChipText { display: none; } .notify-chip { padding: 3px 6px; } }
 
 /* ---------- חיווי שמירה בסרגל העליון ---------- */
 .save-dot {
-  font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
   color: var(--text-faint); background: transparent; white-space: nowrap;
   transition: color .2s, background .2s, opacity .3s;
 }
@@ -1778,6 +2128,20 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .cwd-chip.icon-only { gap: 0; max-width: none; }
 .cwd-chip.icon-only #cwdChipText { display: none; }
 
+/* תהליכי ילד של הסשן הפתוח, או סשן אחר שרץ לידו. מוסתר כשאין מה להראות. */
+.proc-chip {
+  flex: none; display: inline-flex; align-items: center;
+  font-family: var(--ui); font-size: 11.5px; font-weight: 650;
+  color: var(--accent); background: var(--accent-soft); border: 1px solid transparent;
+  border-radius: 999px; padding: 3px 10px; cursor: pointer; white-space: nowrap;
+}
+.proc-chip:hover { border-color: var(--accent); }
+.proc-chip .proc-short { display: none; }
+.topbar.tight .proc-chip .proc-long,
+.proc-chip.compact .proc-long { display: none; }
+.topbar.tight .proc-chip .proc-short,
+.proc-chip.compact .proc-short { display: inline; }
+
 /* ---------- שלד טעינת שיחה ---------- */
 .conv-loading {
   display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -1796,15 +2160,16 @@ option.opt-god { color: var(--god); font-weight: 700; }
 
 /* ---------- פס "ממתין לתשובה" ---------- */
 .ask-bar {
-  flex: none; z-index: 8; display: flex; align-items: center; gap: 11px;
+  flex: none; z-index: var(--z-dock); display: flex; align-items: center; gap: 11px;
   margin: 0 18px 8px; padding: 10px 15px; border-radius: 13px; cursor: pointer;
-  font-size: 13.5px; font-weight: 650; color: var(--on-accent);
-  background: linear-gradient(120deg, var(--accent), var(--accent-2));
-  box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 42%, transparent);
+  font-size: 13.5px; font-weight: 650; color: var(--ask-ink);
+  background: var(--ask-bg); border: 1px solid var(--ask-border);
+  box-shadow: var(--ask-shadow);
   animation: askPulse 1.6s ease-in-out infinite;
 }
 .ask-bar.hidden { display: none; }
-.ask-bar .ab-ic { flex: none; display: grid; place-items: center; }
+.ask-bar .ab-ic { flex: none; display: grid; place-items: center; animation: var(--ask-icon-anim); }
+@keyframes askIcon { 50% { opacity: .45; } }
 .ask-bar .ab-ic svg {
   width: 18px; height: 18px; fill: none; stroke: currentColor;
   stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
@@ -1814,28 +2179,28 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .ask-bar #askBarText { flex: 1; min-width: 0; unicode-bidi: isolate; direction: rtl; text-align: start; }
 .ab-go {
   flex: none; font-family: var(--ui); font-size: 12.5px; font-weight: 700; cursor: pointer;
-  color: var(--accent); background: var(--on-accent); border: none; border-radius: 9px; padding: 6px 14px;
+  color: var(--ask-go-ink); background: var(--ask-go-bg); border: none; border-radius: 9px; padding: 6px 14px;
 }
 .ab-go:hover { filter: brightness(.96); }
 @keyframes askPulse {
-  0%,100% { box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
-  50%     { box-shadow: 0 4px 26px color-mix(in srgb, var(--accent) 70%, transparent); }
+  0%,100% { box-shadow: 0 4px 18px var(--ask-glow-lo); }
+  50%     { box-shadow: 0 4px 26px var(--ask-glow-hi); }
 }
-@media (prefers-reduced-motion: reduce) { .ask-bar { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ask-bar, .ask-bar .ab-ic { animation: none; } }
 
 /* ---------- פס המתנה לחידוש מכסת הסשן ----------
    לא אדום ולא מהבהב: זו לא תקלה שדורשת ממך משהו אלא הודעה שהעבודה תימשך
    לבד. ענבר שקט, ספירה לאחור שמתעדכנת, ושתי פעולות — להמשיך כבר עכשיו או
    לוותר על ההמשך. יושב מעל התמליל ולכן נשאר גלוי גם כשגוללים אחורה. */
 .limit-bar {
-  flex: none; z-index: 8; display: flex; align-items: center; gap: 11px;
+  flex: none; z-index: var(--z-dock); display: flex; align-items: center; gap: 11px;
   margin: 0 18px 8px; padding: 9px 14px; border-radius: 13px;
   font-size: 13px; color: var(--text);
-  background: color-mix(in srgb, #d98a2b 15%, var(--panel));
-  border: 1px solid color-mix(in srgb, #d98a2b 42%, transparent);
+  background: color-mix(in srgb, var(--warn) 15%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--warn) 42%, transparent);
 }
 .limit-bar.hidden { display: none; }
-.limit-bar .lb-ic { flex: none; display: grid; place-items: center; color: #b9721f; }
+.limit-bar .lb-ic { flex: none; display: grid; place-items: center; color: var(--warn); }
 .limit-bar .lb-ic svg {
   width: 19px; height: 19px; fill: none; stroke: currentColor;
   stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
@@ -1846,7 +2211,7 @@ option.opt-god { color: var(--god); font-weight: 700; }
 .lb-acts { flex: none; display: flex; align-items: center; gap: 6px; }
 .lb-go {
   font-family: var(--ui); font-size: 12.5px; font-weight: 650; cursor: pointer;
-  color: #fff; background: #b9721f; border: none; border-radius: 9px; padding: 7px 13px;
+  color: var(--on-warn); background: var(--warn); border: none; border-radius: 9px; padding: 7px 13px;
   min-height: 34px;
 }
 .lb-go:hover { filter: brightness(1.07); }
@@ -2012,14 +2377,14 @@ body.awaiting .working { opacity: .55; }
   .pbtn, .rm-btn, .sess-resume { min-height: 44px; padding: 11px 16px; font-size: 14px; }
   .ma-btn { min-height: 40px; padding: 8px 11px; font-size: 12.5px; }
   /* 16px: מתחת לזה iOS מזנק זום על select, והמסך כולו קופץ באמצע התפריט. */
-  .pill, select.pill { min-height: 40px; font-size: 16px; }
+  .pill, select.pill { min-height: 44px; font-size: 16px; }
   .settings input:not([type="checkbox"]), .settings select, .settings #localUrl,
   .conv .c-rename { font-size: 16px; }
   button, .conv, .dp-row, .pl-item, .ac-item, .suggest {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
-  .mcp-kind, .mcp-target { min-height: 44px; padding: 8px 14px; }
+  .mcp-kind, .mcp-target, label.mcp-row { min-height: 44px; padding: 8px 14px; }
   .conv .c-del { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; }
   .mini { min-height: 42px; }
   .find-nav { width: 42px; height: 42px; font-size: 16px; }
@@ -2047,7 +2412,8 @@ body.awaiting .working { opacity: .55; }
   .ab-go, .lb-go { min-height: 44px; padding: 10px 16px; }
   .lb-x { width: 38px; height: 38px; }
   .notify-chip { min-height: 44px; min-width: 44px; padding: 8px 12px; }
-  .anon-tools, .anon-exit { min-height: 44px; padding: 10px 14px; }
+  .proc-chip { min-height: 44px; min-width: 44px; padding: 8px 12px; justify-content: center; }
+  .anon-exit { min-height: 44px; padding: 10px 14px; }
   .tool-rej-btn { min-height: 40px; padding: 10px 14px; }
   .dt-mini, .dt-go { min-height: 44px; padding: 10px 14px; }
   .dt-note-in { min-height: 44px; font-size: 16px; }
@@ -2173,7 +2539,7 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
      יושב מימין, ובטלפון הוא נפתח פתאום מהצד השני של המסך.
      translateX הוא פיזי ולא לוגי — 100% מזיז ימינה, כלומר החוצה מהקצה הימני. */
   .sidebar {
-    position: fixed; z-index: 90; inset-block: 0; inset-inline-start: 0;
+    position: fixed; z-index: var(--z-drawer); inset-block: 0; inset-inline-start: 0;
     width: min(86vw, 340px);
     padding-top: env(safe-area-inset-top);
     box-shadow: var(--shadow-lg);
@@ -2186,7 +2552,7 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
   .app.side-open .sidebar { transform: none; visibility: visible; transition-delay: 0s; }
 
   .side-backdrop {
-    display: block; position: fixed; inset: 0; z-index: 89;
+    display: block; position: fixed; inset: 0; z-index: var(--z-drawer-scrim);
     background: color-mix(in srgb, #000 46%, transparent);
     opacity: 0; pointer-events: none; transition: opacity .24s;
   }
@@ -2232,6 +2598,8 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
      גם הכפתור היחיד שמוביל אליה בטלפון (#settingsToggle מוסתר כאן). מוצג רק
      זנב הנתיב, ו-updateCwdChip חותך אותו בהתאם. */
   .cwd-chip { max-width: min(22ch, 62%); }
+  .proc-chip .proc-long { display: none; }
+  .proc-chip .proc-short { display: inline; }
   /* שתי נקודות זהות זו ליד זו (מצב חיבור + מצב שמירה) הן רעש, לא מידע.
      חיווי השמירה נשאר רק כשיש מה לומר — כלומר כשהשמירה נכשלה. */
   .save-dot:not(.error) { display: none; }
@@ -2266,7 +2634,8 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
         שלמעלה — הם תלויים באצבע, לא ברוחב המסך)
      ====================================================================== */
   .nav-row { padding: 13px 10px; }
-  .conv { padding: 12px 10px; }
+  .conv { padding: 0 10px; }
+  .conv .c-main { padding: 12px 0; }
   .dp-list { max-height: 52dvh; }
   /* בורר התיקיות הייעודי: רשימה אחת נגללת, הנתיב והכפתור נשארים.
      max-height על הרשימה עצמה יצר שתי גלילות שנלחמות, ושם ארוך (nowrap)
@@ -2308,7 +2677,7 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
   /* בטלפון הכפתור תופס את כל מה שנשאר בין "צרף" ל"שלח" (אין spacer).
      מימין: צירוף, משמאל: שלח. שלושת הבוררים נפתחים מעליו, לא בשורה. */
   .model-dock { flex: 1; min-width: 0; }
-  .model-dock.open { z-index: 8; }
+  .model-dock.open { z-index: var(--z-dock); }
   .model-dock-trigger {
     display: inline-flex; position: relative;
     flex: 1; min-width: 0; max-width: 100%;
@@ -2331,7 +2700,7 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
     border: 1px solid var(--border);
     border-radius: 14px;
     box-shadow: var(--shadow-lg);
-    z-index: 45;
+    z-index: var(--z-menu);
     animation: none;
     overflow-x: hidden; overflow-y: auto;
     overscroll-behavior: contain;
@@ -2343,7 +2712,7 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
     background: var(--panel-2); border-color: transparent; border-radius: 10px;
   }
   .model-dock-pop.docked-fixed {
-    position: fixed; z-index: 80;
+    position: fixed; z-index: var(--z-menu-fixed);
     /* ב-RTL ‎inset-inline-start:0‎ של הבסיס הופך ל-right:0 וגובר על left,
        והחלונית נצמדת לקצה המסך במקום לכרטיס. הלוגי מאופס במפורש. */
     inset-inline-start: auto !important;
@@ -2487,7 +2856,7 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
      מתחת לסרגל העליון — המקום היחיד שלא מתחרה על כלום. */
   .toasts {
     top: calc(54px + env(safe-area-inset-top)); bottom: auto;
-    inset-inline: 12px; align-items: stretch; z-index: 95;
+    inset-inline: 12px; align-items: stretch; z-index: var(--z-toast);
   }
   .toast { max-width: 100%; }
 }
@@ -2516,15 +2885,17 @@ body.compose-compact.compose-tall #sendBtn { order: 6; }
 /* ---------- הסרגל העליון: מה שנשאר כשאין רוחב ----------
    "‎⛓ 3 מכשירים" ו"נשמר" בלעו את השורה והשאירו לכותרת השיחה שתי אותיות. */
 @media (max-width: 560px) {
-  .presence { font-size: 0; padding: 3px 7px; }
-  .presence::before { content: "⛓" attr(data-n); font-size: 11px; }
-  .presence[data-mode="view"]::before { content: "👁" attr(data-n); font-size: 11px; }
+  .presence { padding: 3px 7px; }
+  .presence .pr-txt { display: none; }
+  .presence .pr-n { display: inline; }
   .suggests { grid-template-columns: 1fr; max-width: 100%; }
 }
 
 /* מסך צר במיוחד */
 @media (max-width: 430px) {
-  .status-pill { display: none; }
+  /* הפסיל מוסתר בטלפון רק כשהכול תקין. כשאין חיבור הוא חייב להישאר: זה החיווי
+     הקבוע היחיד לכך שמה שעל המסך אולי כבר לא מעודכן. */
+  .status-pill:not([data-state="off"]) { display: none; }
   .topbar strong { font-size: 15px; }
   .hero h1 { font-size: 28px; }
 }
@@ -2629,7 +3000,7 @@ body.duet-mode #working, body.duet-mode #jumpBtn { display: none !important; }
 .dt-note-row { display: flex; gap: 6px; flex: 1 1 260px; min-width: 0; }
 .dt-note-row.hidden { display: none; }
 .dt-note-in { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; color: var(--text); font: inherit; font-size: 13px; }
-.dt-note-in:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.dt-note-in:focus { border-color: var(--accent); }
 
 .dt-mini, .dt-go { border-radius: 10px; font: inherit; font-size: 13px; cursor: pointer; padding: 6px 13px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); transition: background .13s, border-color .13s; }
 .dt-mini:hover { background: var(--border-soft); }
@@ -2646,7 +3017,7 @@ body.duet-mode #working, body.duet-mode #jumpBtn { display: none !important; }
 .dt-lbl { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
 .dt-hint { display: block; font-size: 11.5px; color: var(--text-faint); margin-top: 4px; }
 .dt-goal, .dt-seed-text { width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 13px; padding: 10px 13px; color: var(--text); font: inherit; font-size: 14px; resize: vertical; unicode-bidi: plaintext; }
-.dt-goal:focus, .dt-seed-text:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.dt-goal:focus, .dt-seed-text:focus { border-color: var(--accent); }
 .dt-picks { display: flex; flex-direction: column; gap: 9px; margin-bottom: 16px; }
 .dt-pick { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); padding: 10px 13px; }
 .dt-pick-A { border-inline-start: 3px solid var(--accent); }
@@ -2779,14 +3150,14 @@ body.duet-mode #working, body.duet-mode #jumpBtn { display: none !important; }
    מופנית בזמן שמקלידים.
    ========================================================================== */
 .anon-bar {
-  flex: none; z-index: 8; display: flex; align-items: center; gap: 11px;
+  flex: none; z-index: var(--z-dock); display: flex; align-items: center; gap: 11px;
   margin: 0 18px 8px; padding: 9px 14px; border-radius: 13px;
   font-size: 13px; color: var(--text);
-  background: color-mix(in srgb, #7b6cf6 14%, var(--panel));
-  border: 1px solid color-mix(in srgb, #7b6cf6 45%, transparent);
+  background: color-mix(in srgb, var(--anon) 14%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--anon) 45%, transparent);
 }
 .anon-bar.hidden { display: none; }
-.anon-bar .ab-ic { flex: none; display: grid; place-items: center; color: #6a5af0; }
+.anon-bar .ab-ic { flex: none; display: grid; place-items: center; color: var(--anon); }
 .anon-bar .ab-ic svg {
   width: 19px; height: 19px; fill: none; stroke: currentColor;
   stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
@@ -2795,37 +3166,31 @@ body.duet-mode #working, body.duet-mode #jumpBtn { display: none !important; }
 .anon-body b { font-size: 13.5px; font-weight: 650; }
 .anon-body small { font-size: 12px; color: var(--text-dim); unicode-bidi: plaintext; }
 /* שני נוסחים לאותו מידע — הארוך במסך רחב, הקצר בטלפון. ראו המדיה־קוורי למטה. */
-.anon-short, .anon-tools .t-short, .anon-exit .t-short { display: none; }
+.anon-short, .anon-exit .t-short { display: none; }
 .anon-acts { flex: none; display: flex; align-items: center; gap: 6px; }
-.anon-tools, .anon-exit {
+.anon-exit {
   font-family: var(--ui); font-size: 12.5px; font-weight: 650; cursor: pointer;
   white-space: nowrap;
   border-radius: 9px; padding: 7px 13px; min-height: 34px; border: 1px solid transparent;
 }
-.anon-tools {
-  color: var(--text-dim); background: transparent;
-  border-color: color-mix(in srgb, var(--text) 18%, transparent);
-}
-.anon-tools:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
-/* כלים פעילים = השיחה יכולה לגעת בדברים שמחוץ לעצמה. זה מצב חריג במצב הזה,
-   ולכן הוא נראה כמו אזהרה ולא כמו מתג שדלוק. */
-.anon-tools.on {
-  color: #b9721f; border-color: color-mix(in srgb, #d98a2b 55%, transparent);
-  background: color-mix(in srgb, #d98a2b 14%, transparent);
-}
-.anon-exit { color: #fff; background: #6a5af0; border: none; }
+.anon-exit { color: var(--on-anon); background: var(--anon); border: none; margin-inline-start: 10px; }
 .anon-exit:hover { filter: brightness(1.07); }
 
 /* סימון גלובלי: מסגרת סביב אזור הכתיבה כל עוד הצ'אט האנונימי הוא הפעיל */
+/* פקדים שאין להם משמעות בצ'אט נקי: תיקייה, הרשאות, MCP */
+body.anon-mode #cwdChip,
+body.anon-mode .hero .suggests,   /* "סקור את הקוד" בלי קוד ובלי כלים */
+body.anon-mode .pill-wrap:has(#perm),
+body.anon-mode .pill-wrap:has(#mcpPick) { display: none !important; }
 body.anon-mode .composer-card {
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, #7b6cf6 60%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--anon) 60%, transparent);
 }
 
 /* ברשימת השיחות — תג קבוע במקום כותרת שנגזרת מהתוכן */
-.conv.anon .c-title { color: color-mix(in srgb, #7b6cf6 70%, var(--text)); }
+.conv.anon .c-title { color: color-mix(in srgb, var(--anon) 70%, var(--text)); }
 .conv .c-anon {
   flex: none; font-size: 9.5px; font-weight: 700; letter-spacing: .02em;
-  color: #6a5af0; background: color-mix(in srgb, #7b6cf6 16%, transparent);
+  color: var(--anon); background: color-mix(in srgb, var(--anon) 16%, transparent);
   border-radius: 5px; padding: 2px 6px;
 }
 
@@ -2848,11 +3213,11 @@ body.anon-mode .composer-card {
   .anon-body b, .anon-body small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .anon-long { display: none; }
   .anon-short { display: block; }
-  .anon-tools .t-long, .anon-exit .t-long { display: none; }
-  .anon-tools .t-short, .anon-exit .t-short { display: inline; }
+  .anon-exit .t-long { display: none; }
+  .anon-exit .t-short { display: inline; }
   .anon-acts { gap: 5px; }
   /* התוויות מתקצרות, יעד המגע לא: "מחק ויצא" הוא פעולה בלתי הפיכה. */
-  .anon-tools, .anon-exit { font-size: 11.5px; padding: 6px 9px; min-height: 44px; border-radius: 8px; }
+  .anon-exit { font-size: 11.5px; padding: 6px 9px; min-height: 44px; border-radius: 8px; }
 }
 
 /* ==========================================================================
@@ -2885,3 +3250,217 @@ body.anon-mode .composer-card {
 .hljs-selector-tag { color: var(--hl-name); }
 
 .hljs-section { color: var(--hl-section); }
+
+/* ----- רשימת תזמונים מרכזית ----- */
+.sched-central { display: grid; gap: 8px; }
+.sched-central .modal-note { margin-bottom: 4px; }
+.sch-section { display: grid; gap: 8px; margin-top: 4px; }
+.sch-section + .sch-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.sch-section-h {
+  font-size: 13px; font-weight: 700; color: var(--text);
+  letter-spacing: 0.01em;
+}
+.sch-section-h-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sch-clear-hist {
+  font-family: inherit; font-size: 12px; font-weight: 550;
+  padding: 5px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text-dim);
+}
+.sch-clear-hist:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.sch-row.sch-hist { opacity: 0.92; }
+.sch-row {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 11px 12px; border: 1px solid var(--border-soft); border-radius: 12px;
+  transition: border-color .12s;
+}
+.sch-row:hover { border-color: var(--border); }
+.sch-row.sch-limit { border-color: color-mix(in srgb, var(--warn) 35%, var(--border-soft)); background: color-mix(in srgb, var(--warn) 6%, var(--panel)); }
+.sch-info { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.sch-when { font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text); }
+.sch-title { font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sch-text { font-size: 12.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+.sch-meta { font-size: 12px; color: var(--text-faint); }
+.sch-actions { display: flex; flex-wrap: wrap; gap: 6px; flex: none; align-items: center; }
+.sch-actions button {
+  font-family: inherit; font-size: 12px; font-weight: 550;
+  padding: 6px 11px; border-radius: 9px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+}
+.sch-actions button:hover { border-color: var(--border); filter: brightness(1.03); }
+.sch-actions .sch-go { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.sch-actions .sch-edit:hover { border-color: var(--accent); color: var(--accent); }
+.sch-actions .sch-x:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.sch-edit-back {
+  margin-top: 4px; width: 100%; min-height: 40px; border-radius: 10px;
+  border: 1px solid var(--border); background: transparent; color: var(--text-dim);
+  font: inherit; cursor: pointer;
+}
+.sch-edit-back:hover { border-color: var(--border); color: var(--text); filter: brightness(1.03); }
+@media (max-width: 760px) {
+  .sch-row { flex-wrap: wrap; }
+  .sch-actions { width: 100%; }
+  .sch-actions button { min-height: 44px; flex: 1; }
+}
+label.mcp-row { cursor: pointer; }
+label.mcp-row input { flex: none; width: 18px; height: 18px; accent-color: var(--accent, currentColor); }
+
+/* ==========================================================================
+   סבב ליטוש אחרי הביקורת: אייקונים אחידים · דיאלוג · סרגל סמלים · הנגשה
+   ========================================================================== */
+
+/* אייקון קו אחיד לכפתורים שהיו קודם גליפים של טקסט (‎✕ ↑ ↓ ⟳ ⚡ ▾ ＋ ◐‎).
+   גליף משתנה בעובי, בקו הבסיס ובגופן לפי המכשיר — ואמוג'י נצבע בגופן צבעוני
+   של המערכת. ה-SVG יורש ‎currentColor‎ ולכן עוקב אחרי כל מצב (ריחוף, כהה). */
+.gi {
+  width: 1em; height: 1em; flex: none; display: block;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.find-nav .gi, .lb-x .gi, .god-live-x .gi, .usage-close .gi { width: 16px; height: 16px; }
+.icon-btn .gi { width: 17px; height: 17px; }
+.jump .gi { width: 18px; height: 18px; }
+.mini .gi { width: 15px; height: 15px; }
+.mini { display: inline-flex; align-items: center; gap: 7px; }
+.resync { display: inline-flex; align-items: center; gap: 6px; }
+.resync .gi { width: 14px; height: 14px; }
+.god-ic .gi { width: 12px; height: 12px; }
+.god-chev .gi { width: 13px; height: 13px; }
+.df-ic .gi { width: 13px; height: 13px; stroke-width: 2.4; }
+.att-chip .ac-rm { display: grid; place-items: center; }
+.att-chip .ac-rm .gi { width: 12px; height: 12px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* חלון שנפתח לא מושך את הפוקוס לכפתור הסגירה (טבעת סביב ✕ נראתה כמצב תקוע):
+   הפוקוס נוחת על הכרטיס עצמו, שהוא מיקוד תכנותי בלבד ואין לו טבעת. */
+.modal-card:focus, .usage-card:focus, .dialog-card:focus { outline: none; }
+
+/* ---------- דיאלוג אישור/הנחיה (מחליף confirm/prompt) ---------- */
+.dialog-overlay {
+  position: fixed; inset: 0; z-index: var(--z-dialog);
+  display: grid; place-items: center; padding: 24px;
+  background: color-mix(in srgb, #000 46%, transparent);
+}
+.dialog-overlay.hidden { display: none; }
+.dialog-card {
+  width: min(420px, 100%); background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-lg);
+  padding: 22px 22px 18px; animation: pop .14s ease;
+}
+.dialog-title { margin: 0 0 8px; font-size: 16px; font-weight: 650; line-height: 1.4; text-wrap: balance; }
+.dialog-body { margin: 0; font-size: 14px; line-height: 1.6; color: var(--text-dim); white-space: pre-line; unicode-bidi: plaintext; }
+.dialog-body:empty { display: none; }
+.dialog-input {
+  width: 100%; margin-top: 14px; font-family: var(--ui); font-size: 15px; color: var(--text);
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  unicode-bidi: plaintext;
+}
+.dialog-input:focus { border-color: var(--accent); }
+.dialog-input.hidden { display: none; }
+.dialog-acts { display: flex; gap: 8px; justify-content: flex-start; margin-top: 18px; }
+.dialog-btn {
+  font-family: var(--ui); font-size: 14px; font-weight: 600; cursor: pointer;
+  min-height: 40px; padding: 8px 18px; border-radius: 10px;
+  color: var(--text); background: var(--panel-2); border: 1px solid var(--border);
+  transition: background .12s, filter .12s, transform .06s;
+}
+.dialog-btn:hover { filter: brightness(.97); }
+.dialog-btn:active { transform: translateY(1px); }
+.dialog-btn.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.dialog-btn.danger { color: #fff; background: var(--danger); border-color: var(--danger); }
+:root[data-theme="dark"] .dialog-btn.danger { color: #1b0a06; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dialog-btn.danger { color: #1b0a06; } }
+@media (hover: none), (pointer: coarse) { .dialog-btn { min-height: 44px; } .dialog-input { font-size: 16px; } }
+@media (max-width: 480px) { .dialog-acts { flex-direction: column-reverse; } .dialog-btn { width: 100%; } }
+
+/* ---------- סרגל צד כפס סמלים (opt-in) ----------
+   במקום להיעלם לגמרי, הסרגל המכווץ נשאר עמודה של 56px: סמל לכל יעד, שם בתיאור
+   הכלי ובקורא מסך. השיחות והחיפוש מוסתרים — אין להם סמל, והם חוזרים בהרחבה. */
+.app.side-rail.side-collapsed .side-head { flex-direction: column; gap: 6px; padding: 14px 6px 6px; }
+.app.side-rail.side-collapsed .wm-text,
+.app.side-rail.side-collapsed #sideCollapse,
+.app.side-rail.side-collapsed .side-search,
+.app.side-rail.side-collapsed .conv-list,
+.app.side-rail.side-collapsed .mini-txt { display: none; }
+.app.side-rail.side-collapsed .side-nav { padding: 4px 6px; }
+.app.side-rail.side-collapsed .nav-row { justify-content: center; padding: 0; width: 44px; height: 44px; margin-inline: auto; }
+.app.side-rail.side-collapsed .nav-row > span:not(.nav-ic) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
+}
+.app.side-rail.side-collapsed .side-foot { justify-content: center; padding: 8px 4px; }
+.app.side-rail.side-collapsed .side-foot .mini { width: 44px; height: 44px; justify-content: center; padding: 0; }
+
+/* ---------- מצב ניתוק ----------
+   (הכלל של ‎.status-pill[data-state=off]‎ יושב ליד הפסיל עצמו, למעלה.) */
+
+/* ---------- שלושה פסים בבת אחת ----------
+   אנונימי + מכסה + «ממתין לתשובה» יחד תפסו ~210px מהגובה. כשיותר מפס אחד גלוי
+   כל פס מתכווץ לשורה אחת: הטקסט המשני נעלם (הוא נשאר ב-title), והריפוד קטן.
+   ‎body.bars-stacked‎ נקבע ב-syncBannerStack (app.js). */
+body.bars-stacked .anon-bar,
+body.bars-stacked .limit-bar,
+body.bars-stacked .ask-bar { margin-block-end: 5px; padding-block: 6px; }
+body.bars-stacked .anon-body small,
+body.bars-stacked .lb-body small { display: none; }
+
+/* ---------- הנפשות: רק transform, ורק כשמותר ---------- */
+.row.settled { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .dot.busy { animation: none; }
+  #syncBtn.checking svg { animation-duration: 2.6s; }
+}
+
+/* ---------- יעדי מגע שנשארו מתחת ל-44px ---------- */
+@media (hover: none), (pointer: coarse) {
+  .cu-src, .cu-open { min-height: 44px; }
+  .cu-open { display: flex; align-items: center; }
+  .ma-btn { min-height: 44px; }
+  .copy-btn { min-height: 44px; }
+  .code-wrap > pre, .code-wrap > .mermaid-box { padding-top: 60px; }
+  .tool > summary { padding-block: 13px; }
+  .conv-snip { padding-block: 10px; }
+}
+
+/* ---------- בוררי המחבר במחשב: קריאים תמיד, גולשים לשורה במקום להימחץ ----------
+   עם סרגל שיחות פתוח המחבר צר (~500px ב-768, ~700 ב-1024): הבוררים נמחצו
+   ל-"מ.", "✻", "אישור ע…" — ומצב ההרשאות הוא פקד בטיחות שחייב להיקרא.
+   כל בורר שומר על רוחב התוכן שלו (‎max-content‎), והדוק כולו עובר לשורה משלו
+   כשאין לו מקום, ו"שלח" הולך איתו. הטלפון (≤760) לא מושפע: שם כפתור «מודל». */
+@media (min-width: 761px) {
+  body:not(.compose-compact) .composer-bar { flex-wrap: wrap; row-gap: 4px; }
+  .model-dock { flex: 0 1 auto; min-width: min(max-content, 100%); max-width: 100%; }
+  .model-dock-pop { flex-wrap: wrap; row-gap: 2px; }
+  .model-dock-pop .pill-wrap { flex: 0 0 auto; }
+  .model-dock-pop .pill { min-width: max-content; text-overflow: clip; }
+  .model-dock-pop .mp-btn { max-width: 230px; }
+}
+
+/* שורת הקיצורים בברכת הפתיחה — שקטה בכוונה: טקסט עמום, בלי מסגרות של כרטיס. */
+.hero-tips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; margin: 18px 0 0; font-size: 12.5px; color: var(--text-faint); }
+.hero-tips kbd {
+  font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; margin-inline: 2px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text-dim);
+  unicode-bidi: isolate; direction: ltr;
+}
+@media (hover: none) { .hero-tips { display: none; } }   /* אין / ו-Ctrl+K בטלפון */
+
+/* לחיצה ארוכה על שורה מעתיקה את מזהה השיחה — בלי סימון טקסט/תפריט מערכת */
+.conv .c-main { touch-action: manipulation; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* צירוף קבצים שאינם תמונות: צ'יפ עם אייקון קובץ, וקובץ טקסט מוטמע בבועה כבלוק מתקפל */
+.att-chip.file .thumb { cursor: default; }
+.m-file { margin: 6px 0; border: 1px solid var(--user-border, var(--border)); border-radius: 10px; background: var(--panel); max-width: 100%; overflow: hidden; }
+.m-file > summary { display: flex; align-items: center; gap: 7px; padding: 6px 9px; cursor: pointer; font-size: 12.5px; list-style: none; }
+.m-file > summary::-webkit-details-marker { display: none; }
+.m-file .mf-ic { display: grid; place-items: center; color: var(--text-faint); }
+.m-file .mf-ic svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.m-file .mf-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+.m-file .mf-size { color: var(--text-faint); font-size: 11px; margin-inline-start: auto; direction: ltr; }
+.m-file > pre { margin: 0; padding: 8px 10px; max-height: 320px; overflow: auto; border-top: 1px solid var(--border); direction: ltr; text-align: left; font-family: var(--mono); font-size: 11.5px; white-space: pre; }
+.bubble .u-text { white-space: pre-wrap; }
+
+.restart-server { width: 100%; padding: 15px 12px; border: 0; border-radius: 10px; background: #b91c1c; color: #fff; font: 700 16px var(--ui); cursor: pointer; }
+.restart-server:hover { background: #991b1b; }
+.restart-server:disabled { opacity: .65; cursor: wait; }
+.restart-server:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }

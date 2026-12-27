@@ -67,6 +67,10 @@
           <span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 5v4.5H15"/></svg></span>
           <span>סשנים על הדיסק</span>
         </button>
+        <button id="openSchedules" class="nav-row">
+          <span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></svg></span>
+          <span>משימות מתוזמנות</span>
+        </button>
         <!-- Remote Control הוא יציאה החוצה: המחשב הזה נפתח ל-claude.ai/code
              ולנייד. עד היום הוא היה מוסתר מאחורי /rc ולוח הפקודות; מקומו בסרגל,
              ליד שאר מה שרץ על המחשב הזה. -->
@@ -74,10 +78,18 @@
           <span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="12" height="9" rx="1.5"/><path d="M9.5 15.5v3"/><path d="M6.5 18.5h6"/><path d="M18 5.2a6.5 6.5 0 0 1 0 9.6"/><path d="M20.6 2.8a10 10 0 0 1 0 14.4"/></svg></span>
           <span>Remote Control</span>
         </button>
+        <button id="openProcs" class="nav-row">
+          <span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="12" r="2"/><path d="M8.5 6h3a3 3 0 0 1 3 3v3"/><path d="M8.5 18h3a3 3 0 0 0 3-3v-3"/></svg></span>
+          <span>מה רץ עכשיו</span>
+        </button>
         <button id="openMcp" class="nav-row">
           <span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13v7"/><path d="M13 16.5h7"/></svg></span>
           <span>שרתי MCP</span>
         </button>
+        <a id="openStats" class="nav-row" href="/stats.html">
+          <span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20V11"/><path d="M12 20V5"/><path d="M19 20v-6"/></svg></span>
+          <span>סטטיסטיקות</span>
+        </a>
         <!-- היומן חי על הדיסק מזמן; מכאן אפשר להגיע אליו גם מהטלפון, שהוא
              בדיוק המכשיר שבו התקלות קורות ואין בו קונסולה לפתוח. -->
         <button id="openLogs" class="nav-row">
@@ -91,11 +103,12 @@
       <div class="conv-list" id="convList"></div>
     </div>
     <div class="side-foot">
-      <button id="themeToggle" class="mini" title="החלף מצב תצוגה">◐ מצב תצוגה</button>
-      <span class="ver">RTL</span>
+      <button id="themeToggle" class="mini" title="החלף מצב תצוגה"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><span class="mini-txt">מצב תצוגה</span></button>
     </div>
   </aside>
-  <div class="side-resizer" id="sideResizer" role="separator" aria-orientation="vertical" aria-label="שינוי רוחב סרגל השיחות" title="גרור לשינוי רוחב"></div>
+  <!-- מפריד שאפשר להזיז חייב להיות ממוקד ולהכיר חצים (WAI-ARIA window splitter).
+       ב-RTL הסרגל מימין, ולכן חץ שמאלה מרחיב אותו. -->
+  <div class="side-resizer" id="sideResizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="שינוי רוחב סרגל השיחות" aria-valuemin="200" aria-valuemax="480" aria-valuenow="272" title="גרור לשינוי רוחב"></div>
   <!-- עמעום מאחורי מגירת השיחות בטלפון. קיים רק שם: מעל 760px הסרגל הוא עמודה
        בגריד ואין מה לעמעם. הקשה עליו סוגרת — זו הדרך שבה סוגרים מגירה בטלפון. -->
   <div class="side-backdrop" id="sideBackdrop"></div>
@@ -106,7 +119,7 @@
     <div class="top-progress" id="topProgress" aria-hidden="true"><span></span></div>
     <header class="topbar">
       <div class="topbar-lead">
-        <button id="sideToggle" class="icon-btn" title="שיחות" aria-label="תפריט"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></button>
+        <button id="sideToggle" class="icon-btn" title="שיחות" aria-label="תפריט" aria-expanded="false" aria-controls="sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></button>
         <!-- "שיחה חדשה" הוא הפעולה הכי נפוצה, וכל הדרכים אליה היו מותנות: בתוך
              המגירה (שצריך לפתוח), ב-Ctrl+N (שאין בטלפון) ובלוח הפקודות. כאן הוא
              קבוע — צמוד לכפתור התפריט, ולא נכנס לקבוצה שנחתכת בסרגל צר. -->
@@ -117,6 +130,9 @@
         <span class="status-pill" id="statusPill" aria-live="polite">מוכן</span>
         <strong id="convTitle" title="לחיצה לשינוי שם" tabindex="0" role="button">שיחה חדשה</strong>
         <button type="button" id="cwdChip" class="cwd-chip" title="תיקיית העבודה של השיחה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a1.5 1.5 0 0 1 1.5-1.5h3l2 2h8A1.5 1.5 0 0 1 20 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/></svg><span id="cwdChipText">~</span></button>
+        <button type="button" id="procChip" class="proc-chip hidden" title="מה רץ ברקע — תהליכים וסשנים פעילים" aria-label="מה רץ עכשיו">
+          <span class="proc-long"></span><span class="proc-short"></span>
+        </button>
       </div>
       <div class="topbar-actions">
         <!-- חיווי "ההתרעות לא יעבדו". מופיע רק כשבאמת אין הרשאה, כי אחרת אין
@@ -157,11 +173,10 @@
         <!-- אותו משפט בשתי מידות. בטלפון העמודה הזו רחבה כ-150px, והנוסח
              הארוך גלש שם לשמונה שורות ועשה מהפס חצי מסך. מדיה־קוורי מחליף
              ביניהם; הקצר נושא את הארוך ב-title. -->
-        <small class="anon-long">לא נשמר בדיסק, לא ביומן ולא בקובץ סשן · כל יציאה ממנו מוחקת אותו, בלי דרך לחזור</small>
-        <small class="anon-short" title="לא נשמר בדיסק, לא ביומן ולא בקובץ סשן · כל יציאה ממנו מוחקת אותו, בלי דרך לחזור">לא נשמר · כל יציאה מוחקת</small>
+        <small class="anon-long">בלי כלים ותוספות · לא נשמר בדיסק, לא ביומן ולא בקובץ סשן · כל יציאה ממנו מוחקת אותו, בלי דרך לחזור</small>
+        <small class="anon-short" title="בלי כלים ותוספות · לא נשמר בדיסק, לא ביומן ולא בקובץ סשן · כל יציאה ממנו מוחקת אותו, בלי דרך לחזור">בלי כלים · לא נשמר · כל יציאה מוחקת</small>
       </span>
       <span class="anon-acts">
-        <button type="button" id="anonTools" class="anon-tools"><span class="t-long">כלים: כבויים</span><span class="t-short">כלים ✕</span></button>
         <button type="button" id="anonExit" class="anon-exit" aria-label="יציאה ומחיקה"><span class="t-long">יציאה ומחיקה</span><span class="t-short">מחק ויצא</span></button>
       </span>
     </div>
@@ -177,7 +192,7 @@
       </span>
       <span class="lb-acts">
         <button type="button" id="limitResumeNow" class="lb-go">המשך עכשיו</button>
-        <button type="button" id="limitCancel" class="lb-x" title="בטל המשך אוטומטי" aria-label="בטל המשך אוטומטי">✕</button>
+        <button type="button" id="limitCancel" class="lb-x" title="בטל המשך אוטומטי" aria-label="בטל המשך אוטומטי"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11"/><path d="M17.5 6.5l-11 11"/></svg></button>
       </span>
     </div>
 
@@ -192,20 +207,23 @@
     <div id="findBar" class="find-bar hidden">
       <input id="findInput" type="search" placeholder="חיפוש בשיחה…" aria-label="חיפוש בשיחה" />
       <span id="findCount" class="find-count" aria-live="polite" aria-atomic="true"></span>
-      <button type="button" id="findPrev" class="find-nav" title="הקודם" aria-label="הקודם">↑</button>
-      <button type="button" id="findNext" class="find-nav" title="הבא" aria-label="הבא">↓</button>
-      <button type="button" id="findClose" class="find-nav" title="סגור" aria-label="סגור">✕</button>
+      <button type="button" id="findPrev" class="find-nav" title="הקודם" aria-label="הקודם"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6"/><path d="M6.5 11.5L12 6l5.5 5.5"/></svg></button>
+      <button type="button" id="findNext" class="find-nav" title="הבא" aria-label="הבא"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13"/><path d="M6.5 12.5L12 18l5.5-5.5"/></svg></button>
+      <button type="button" id="findClose" class="find-nav" title="סגור" aria-label="סגור"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11"/><path d="M17.5 6.5l-11 11"/></svg></button>
     </div>
 
     <!-- הגדרות מתקדמות (popover) -->
     <div class="settings hidden" id="settings" role="dialog" aria-label="הגדרות">
-      <label>תיקיית עבודה
+      <!-- התווית עוטפת את השדה בלבד: קודם ה-label הכיל גם את כפתור «עיין…», והשם
+           הנגיש של השדה נהיה «תיקיית עבודה עיין…». -->
+      <div class="set-field">
+        <label for="cwd">תיקיית עבודה</label>
         <div class="cwd-row">
           <input id="cwd" type="text" dir="ltr" placeholder="~ (ברירת מחדל)" />
           <button id="cwdBrowse" type="button" class="cwd-browse" title="עיין… בחר תיקייה ממנהל הקבצים"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a1.5 1.5 0 0 1 1.5-1.5h3l2 2h8A1.5 1.5 0 0 1 20 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/></svg>עיין…</button>
         </div>
         <span class="hint" id="cwdHint"></span>
-      </label>
+      </div>
 
       <!-- לא כל שיחה היא עבודה על פרויקט. כאן התיקייה מוחלפת בסימן, הכלים
            כבויים, ומה שנשאר הוא שיחה בין המשתמש למודל. -->
@@ -249,6 +267,11 @@
         </div>
       </div>
 
+      <div class="set-row">
+        <button type="button" id="restartServer" class="restart-server">⏻ הפעל מחדש את שרת Sol</button>
+        <span class="hint">שיחות פעילות ייעצרו בזמן האתחול.</span>
+      </div>
+
       <!-- התקנה על מסך הבית. הכפתור מופיע רק כשהדפדפן באמת מוכן להתקין —
            ראו renderInstallRow. -->
       <div class="set-row hidden" id="installRow">
@@ -260,9 +283,12 @@
       </div>
     </div>
 
-    <main id="log" class="log" aria-live="polite"></main>
+    <!-- role=log ו-aria-live=off: קורא מסך שהכריז כל מילה שמוזרמת (וכל שיחה שנטענת
+         מחדש בהחלפה) הפך את התמליל לרעש. ההכרזה על סיום תור יושבת ב-#srAnnounce,
+         ו-aria-busy נדלק ב-setBusy כל עוד התור רץ. -->
+    <main id="log" class="log" role="log" aria-live="off" aria-label="התמליל"></main>
 
-    <button id="jumpBtn" class="jump hidden" title="לתחתית" aria-label="גלול לתחתית">↓</button>
+    <button id="jumpBtn" class="jump hidden" title="לתחתית" aria-label="גלול לתחתית"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13"/><path d="M6.5 12.5L12 18l5.5-5.5"/></svg></button>
 
     <!-- work-dock: חיווי העבודה עצמו הוא מסגרת נעה סביב תיבת הכתיבה.
          כאן נשארים רק GOD החי, והצ׳יפ של סנכרון כשהתור נראה תקוע. -->
@@ -270,7 +296,7 @@
       <div id="godLivePanel" class="god-live-panel hidden" role="region" aria-labelledby="godLiveTitle">
         <div class="god-live-head">
           <strong id="godLiveTitle">מה GOD אישר</strong>
-          <button type="button" id="godLiveClose" class="god-live-x" title="סגור" aria-label="סגור">✕</button>
+          <button type="button" id="godLiveClose" class="god-live-x" title="סגור" aria-label="סגור"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11"/><path d="M17.5 6.5l-11 11"/></svg></button>
         </div>
         <div id="godLiveBody" class="god-live-body"></div>
       </div>
@@ -280,20 +306,20 @@
         <!-- קרוס־צ'ק: מופיעים רק כשהתור נראה תקוע, כדי שהמצב "אין קשר" לא ייראה
              זהה למצב "עדיין עובד" — ושתהיה דרך ידנית לתקן בלי לרענן את הדף. -->
         <span id="staleNote" class="stale-note hidden"></span>
-        <button id="resyncBtn" class="resync hidden" title="בדוק מול השרת והשלם מה שהוחמץ">⟳ סנכרן</button>
+        <button id="resyncBtn" class="resync hidden" title="בדוק מול השרת והשלם מה שהוחמץ"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 4.6v5h-5"/><path d="M3.5 19.4v-5h5"/><path d="M4.7 9.3a8 8 0 0 1 13.2-3.1l2.6 2.4"/><path d="M19.3 14.7a8 8 0 0 1-13.2 3.1L3.5 15.4"/></svg><span class="rs-txt">סנכרן</span></button>
         <button type="button" id="godLiveBtn" class="god-live-btn hidden" aria-expanded="false" aria-controls="godLivePanel" title="מה מצב GOD אישר אוטומטית בתור הזה">
-          <span class="god-ic" aria-hidden="true">⚡</span>
+          <span class="god-ic" aria-hidden="true"><svg class="gi" viewBox="0 0 24 24"><path d="M13 3.5L6 13.5h5l-1 7 7-10h-5z"/></svg></span>
           <span class="god-live-txt">GOD</span>
-          <span class="god-chev" aria-hidden="true">▾</span>
+          <span class="god-chev" aria-hidden="true"><svg class="gi" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></span>
         </button>
       </div>
     </div>
 
     <!-- הבזק "הסתיים" — סימן חיובי בולט בסיום תור -->
-    <div class="done-flash" id="doneFlash" aria-hidden="true"><span class="df-ic">✓</span> הסתיים</div>
+    <div class="done-flash" id="doneFlash" aria-hidden="true"><span class="df-ic"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.2 4.2 8.8-9"/></svg></span> הסתיים</div>
 
     <!-- צירוף תמונות: input נסתר + שכבת גרירה -->
-    <input type="file" id="fileInput" accept="image/*" multiple hidden />
+    <input type="file" id="fileInput" multiple hidden />
     <div class="dropzone hidden" id="dropzone">
       <div class="dz"><div class="dzi" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="13" rx="2"/><circle cx="9" cy="10.5" r="1.6"/><path d="M5.5 16.5l4-4 2.5 2.5 2.2-2.2 4.3 3.7"/></svg></div><b>שחררו כאן לצירוף</b><small>תמונה מהדיסק תצורף לפי הנתיב · הדבקה תישמר זמנית</small></div>
     </div>
@@ -320,9 +346,9 @@
           <button type="button" class="dk-lang" id="dictLang" title="החלף את שפת ההכתבה"></button>
           <button type="button" class="dk-stop" id="dictDone">סיום</button>
         </div>
-        <textarea id="input" rows="1" placeholder="במה אפשר לעזור לך היום? · / לפקודות · @ לקבצים"></textarea>
+        <textarea id="input" rows="1" aria-label="הודעה ל-Claude" enterkeyhint="send" placeholder="במה אפשר לעזור לך היום? · / לפקודות · @ לקבצים"></textarea>
         <div class="composer-bar">
-          <button id="attachBtn" class="attach" title="צירוף תמונה" aria-label="צירוף תמונה">＋</button>
+          <button id="attachBtn" class="attach" title="צירוף קובץ או תמונה" aria-label="צירוף קובץ או תמונה"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
           <!-- הכתבה קולית. מוסתר כברירת מחדל ונחשף רק אם הדפדפן באמת יודע
                (ראו dictSupported ב-app.js) — כפתור שלא עושה כלום גרוע מכפתור חסר. -->
           <button id="micBtn" class="attach mic hidden" title="הכתבה קולית" aria-label="הכתבה קולית" aria-pressed="false">
@@ -349,6 +375,9 @@
                   <select id="effort" class="pill" title="מאמץ חשיבה">
                     <option value="">מאמץ רגיל</option>
                   </select>
+                </div>
+                <div class="pill-wrap">
+                  <button type="button" id="mcpPick" class="pill mp-btn" title="שרתי MCP לשיחה הזו">MCP</button>
                 </div>
                 <div class="pill-wrap hidden" id="localTempWrap">
                   <select id="localTemp" class="pill" title="טמפרטורה"></select>
@@ -387,8 +416,8 @@
 
 <!-- מודאל ניצול מכסה — חלון צף גדול במרכז (בהשראת Claude) -->
 <div id="usageModal" class="usage-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="usageModalTitle">
-  <div class="usage-card" role="document">
-    <button type="button" id="usageModalClose" class="usage-close" title="סגור" aria-label="סגור">✕</button>
+  <div class="usage-card" role="document" tabindex="-1">
+    <button type="button" id="usageModalClose" class="usage-close" title="סגור" aria-label="סגור"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11"/><path d="M17.5 6.5l-11 11"/></svg></button>
     <header class="usage-head">
       <h2 id="usageModalTitle">מגבלות ניצול התוכנית</h2>
     </header>
@@ -422,6 +451,23 @@
 
       <p class="usage-empty" id="usageCursorEmpty" hidden></p>
     </section>
+    <section class="usage-agent src-codex" id="usageCodexBlock">
+      <div class="usage-agent-head">
+        <span class="usage-dot" aria-hidden="true"></span>
+        <h3 class="usage-agent-name">Codex</h3>
+        <span class="usage-plan" id="usageCodexPlan" hidden></span>
+      </div>
+      <div class="usage-block" id="usageCodexMeters"></div>
+      <p class="usage-empty" id="usageCodexEmpty" hidden>אין נתוני מכסה זמינים. ודאו ש־Codex מחובר לחשבון ChatGPT.</p>
+    </section>
+    <section class="usage-agent src-antigravity" id="usageAgyBlock">
+      <div class="usage-agent-head">
+        <span class="usage-dot" aria-hidden="true"></span>
+        <h3 class="usage-agent-name">Antigravity</h3>
+      </div>
+      <div class="usage-block" id="usageAgyMeters"></div>
+      <p class="usage-empty" id="usageAgyEmpty" hidden>אין נתוני מכסה זמינים. ודאו ש־agy מחובר לחשבון Google (הריצו agy פעם אחת).</p>
+    </section>
   </div>
 </div>
 
@@ -445,21 +491,38 @@
 
 <!-- חלונית מודאלית כללית (סשנים / MCP) -->
 <div id="modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-  <div class="modal-card">
+  <div class="modal-card" tabindex="-1">
     <div class="modal-head">
       <strong id="modalTitle"></strong>
-      <button id="modalClose" class="icon-btn" title="סגור" aria-label="סגור">✕</button>
+      <button id="modalClose" class="icon-btn" title="סגור" aria-label="סגור"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11"/><path d="M17.5 6.5l-11 11"/></svg></button>
     </div>
     <div id="modalBody" class="modal-body"></div>
   </div>
 </div>
 
-<div id="toasts" class="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
+<!-- אישור/הנחיה בתוך האפליקציה — מחליף confirm()/prompt() של הדפדפן, שחוסמים את
+     ה-JS (פריימים מה-WebSocket נערמים בזמן שהם פתוחים) ואינם RTL. ראו dialog() ב-app.js. -->
+<div id="dialog" class="dialog-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="dialogTitle" aria-describedby="dialogBody">
+  <div class="dialog-card" tabindex="-1">
+    <h2 id="dialogTitle" class="dialog-title"></h2>
+    <p id="dialogBody" class="dialog-body"></p>
+    <input id="dialogInput" class="dialog-input hidden" type="text" autocomplete="off" />
+    <div class="dialog-acts">
+      <button type="button" id="dialogCancel" class="dialog-btn">ביטול</button>
+      <button type="button" id="dialogOk" class="dialog-btn primary">אישור</button>
+    </div>
+  </div>
+</div>
 
-<script src="/vendor/marked/marked.min.js"></script>
-<script src="/vendor/dompurify/purify.min.js"></script>
-<script src="/vendor/highlight/highlight.min.js"></script>
-<script src="/app.js"></script>
+<div id="toasts" class="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
+<!-- הכרזה לקורא מסך על סיום תור — התמליל עצמו אינו אזור חי (ראו #log). -->
+<div id="srAnnounce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<script defer src="/vendor/marked/marked.min.js"></script>
+<script defer src="/vendor/dompurify/purify.min.js"></script>
+<script defer src="/vendor/highlight/highlight.min.js"></script>
+<script defer src="/sol-mcp-browser.js"></script>
+<script defer src="/app.js"></script>
 <script>
   // רישום ה-service worker הוא מה שהופך את הממשק לאפליקציה שאפשר להתקין
   // על מסך הבית בטלפון. הוא לא מיועד לעבודה בלי רשת (ראו ההערה ב-sw.js).

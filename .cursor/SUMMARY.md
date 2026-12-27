@@ -14,7 +14,7 @@
 | Fixed (significant) | **~152** (F11–F15 deferred structural; a few WONTFIX by design) |
 | Deferred | F11–F15 (composer stop adjacency, compact pills, virtualization, MD throttle, #log aria-live redesign) |
 | Rejected / invented | **0** (evidence gate held) |
-| Commits | local only, no push · CACHE bumped through `rtl-claude-shell-v59` |
+| Commits | local only, no push · shell cache is `sol-shell` |
 | Final `npm test` | **כל 16 החבילות עברו** |
 
 Stop reason: window end (~16:08). Last hours were diminishing-returns residual overlay/a11y sync passes (F149–F158).

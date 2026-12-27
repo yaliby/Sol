@@ -1,0 +1,23 @@
+[Desktop Entry]
+Categories=Development;
+Comment[en_US]=Sol — ממשק עברית ל-Claude Code
+Comment=Sol — ממשק עברית ל-Claude Code
+Comment[he]=Sol — ממשק עברית ל-Claude Code
+Exec=bash /home/yali/Downloads/Progects/Sol/launch.sh
+GenericName[en_US]=Sol
+GenericName=Sol
+Icon=/home/yali/Downloads/Progects/Sol/icon.svg
+Keywords=sol;סול;claude;ai;code;rtl;עברית;
+MimeType=
+Name[en_US]=Sol
+Name=Sol
+Name[he]=Sol · ממשק עברית
+Path=/home/yali/Downloads/Progects/Sol
+StartupNotify=true
+StartupWMClass=sol
+Terminal=false
+TerminalOptions=
+Type=Application
+Version=1.0
+X-KDE-SubstituteUID=false
+X-KDE-Username=

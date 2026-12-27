@@ -1,7 +1,7 @@
 {
-  "name": "rtl-claude",
+  "name": "sol",
   "version": "1.0.0",
-  "description": "ממשק גרפי RTL סביב Claude Code CLI",
+  "description": "Sol — ממשק גרפי RTL סביב Claude Code CLI",
   "type": "commonjs",
   "scripts": {
     "launch": "node tools/launcher.mjs",

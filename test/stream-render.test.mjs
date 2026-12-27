@@ -51,9 +51,9 @@ const stream = (event, seq) => evt({ type: 'stream_event', event }, seq);
 try {
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await page.goto(srv.url);
-  await page.waitFor('typeof handleServer === "function" && storeReady && store.convs.length > 0');
+  await page.waitFor('typeof handleServer === "function" && storeReady && store.convs.length > 0 && lastBoot && !syncing');
   await page.eval(`(async () => {
-    const c = store.convs[0]; await ensureLoaded(c.id); activeId = c.id; subId = c.id;
+    const c = store.convs[0]; await ensureLoaded(c.id); activeId = c.id; subId = c.id; subSeq = 0;
     renderConversation();
   })()`);
 
@@ -200,6 +200,59 @@ try {
     t.eq('שני בלוקי הטקסט', r.mds, ['שלום, זו תשובה מודגשת.', 'וגם אחרי הציור מחדש.']);
     t.eq('כרטיס כלי וכרטיס חשיבה', r.cards, 2);
     t.eq('שתי שורות', r.rows, 2);
+  }
+
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  t.section('תמונה שנשלחה ותמונה בתשובה נפתחות בלחיצה');
+  {
+    await feed([
+      { kind: 'user_msg', convId: CONV.id, text: 'הנה צילום', seq: 40,
+        atts: [{ kind: 'temp', name: 'shot.png', path: '', media: 'image/png', url: 'data:image/png;base64,' + PNG }] },
+      { kind: 'event', convId: CONV.id, seq: 41, evt: { type: 'assistant', message: { content: [
+        { type: 'text', text: 'זו התמונה שביקשת' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } },
+      ] } } },
+      { kind: 'event', convId: CONV.id, seq: 42, evt: { type: 'stream_event', event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'img1', name: 'Read', input: { file_path: 'shot.png' } } } } },
+      { kind: 'event', convId: CONV.id, seq: 43, evt: { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'img1', content: [
+        { type: 'text', text: 'נקרא' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } },
+      ] }] } } },
+    ]);
+    const shown = await page.eval(`(() => {
+      const user = document.querySelector('.row.user .msg-img img');
+      const reply = [...document.querySelectorAll('.row.assistant .content > .msg-imgs .msg-img')];
+      const tool = document.querySelector('.tool-wrap > .msg-imgs .msg-img');
+      const card = tool ? tool.closest('.tool-wrap').querySelector('details.tool') : null;
+      return {
+        user: !!(user && user.src.startsWith('data:image/png')),
+        reply: reply.length,
+        tool: !!(tool && tool.querySelector('img') && card && !card.open),
+      };
+    })()`);
+    t.ok('התמונה שנשלחה מוצגת בבועה', shown.user, shown);
+    t.eq('תמונת התשובה מוצגת בגוף ההודעה', shown.reply, 1);
+    t.ok('תמונה מתוצאת כלי נראית בלי לפתוח את הכרטיס', shown.tool, shown);
+
+    const zoom = await page.eval(`(() => {
+      document.querySelector('.row.user .msg-img').click();
+      const lb = document.getElementById('lightbox');
+      const open = !!(lb && !lb.classList.contains('hidden') && lb.querySelector('img').src.startsWith('data:image/png'));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const closed = !!(lb && lb.classList.contains('hidden'));
+      return { open, closed };
+    })()`);
+    t.ok('לחיצה פותחת תצוגה', zoom.open, zoom);
+    t.ok('Escape סוגר אותה', zoom.closed, zoom);
+
+    await page.eval('renderConversation();');
+    await new Promise((r) => setTimeout(r, 80));
+    const again = await page.eval(`(() => ({
+      user: document.querySelectorAll('.row.user .msg-img').length,
+      reply: document.querySelectorAll('.row.assistant .msg-img').length,
+    }))()`);
+    t.eq('אחרי ציור מחדש התמונה שנשלחה נשארת', again.user, 1);
+    t.ok('וגם תמונות התשובה', again.reply >= 2, again);
   }
 
   t.section('בלי שגיאות');

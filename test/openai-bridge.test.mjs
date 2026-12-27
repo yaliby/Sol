@@ -8,11 +8,12 @@
  */
 import { createRequire } from 'node:module';
 import http from 'node:http';
+import { once } from 'node:events';
 import { runner } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const { loadProviders, createProvider, _internal } = require('../openai-bridge.js');
-const { translateRequest, translateResponse, createStreamTranslator, parseSse, resolveModelAlias, classifyProbeFailure, modelProbePriority } = _internal;
+const { translateRequest, translateResponse, createStreamTranslator, parseSse, resolveModelAlias, normalizeGeminiRawId, isGeminiChatModel, classifyProbeFailure, modelProbePriority } = _internal;
 
 const t = runner('גשר OpenAI ⇄ Anthropic');
 
@@ -312,20 +313,96 @@ t.section('מיפוי מודלי Gemini שהוצאו משימוש (404)');
 }
 
 // ---------------------------------------------------------------------------
-t.section('טעינת ספקים: GEMINI_API_KEY');
+t.section('טעינת ספקים: GEMINI_API_KEY / GOOGLE_API_KEY');
 {
-  const origKey = process.env.GEMINI_API_KEY;
+  const origGem = process.env.GEMINI_API_KEY;
+  const origGoogle = process.env.GOOGLE_API_KEY;
   try {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
     process.env.GEMINI_API_KEY = 'test-gemini-key';
-    const providers = loadProviders();
-    const gem = providers.find((p) => p.id === 'gemini');
-    t.ok('ספק Gemini נטען כשיש מפתח', !!gem);
+    let providers = loadProviders();
+    let gem = providers.find((p) => p.id === 'gemini');
+    t.ok('ספק Gemini נטען כשיש GEMINI_API_KEY', !!gem);
     t.eq('תחילית הספק', gem && gem.PREFIX, 'gemini/');
+    t.eq('envHint מצביע על המפתח', gem && gem.envHint, 'GEMINI_API_KEY / GOOGLE_API_KEY');
+
+    delete process.env.GEMINI_API_KEY;
+    process.env.GOOGLE_API_KEY = 'test-google-key';
+    providers = loadProviders();
+    gem = providers.find((p) => p.id === 'gemini');
+    t.ok('ספק Gemini נטען גם מ-GOOGLE_API_KEY', !!gem);
+    t.eq('תחילית גם בנתיב GOOGLE_API_KEY', gem && gem.PREFIX, 'gemini/');
+
+    // בלי מפתח — הספק לא נטען בכלל (אין רשומה ריקה בבורר).
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+    providers = loadProviders();
+    t.eq('בלי מפתח אין ספק gemini', providers.some((p) => p.id === 'gemini'), false);
   } finally {
-    if (origKey !== undefined) process.env.GEMINI_API_KEY = origKey;
+    if (origGem !== undefined) process.env.GEMINI_API_KEY = origGem;
     else delete process.env.GEMINI_API_KEY;
+    if (origGoogle !== undefined) process.env.GOOGLE_API_KEY = origGoogle;
+    else delete process.env.GOOGLE_API_KEY;
   }
 }
+
+t.section('סינון ונרמול מזהי Google Gemini');
+{
+  t.eq('מסיר models/', normalizeGeminiRawId('models/gemini-3.8-flash'), 'gemini-3.8-flash');
+  t.eq('בלי קידומת נשאר', normalizeGeminiRawId('gemini-3.8-flash'), 'gemini-3.8-flash');
+  t.ok('flash הוא שיחה', isGeminiChatModel('gemini-3.8-flash'));
+  t.ok('pro הוא שיחה', isGeminiChatModel('gemini-3.1-pro-preview'));
+  t.ok('gemma הוא שיחה', isGeminiChatModel('gemma-4-31b-it'));
+  t.ok('deep-research הוא שיחה', isGeminiChatModel('deep-research-pro-preview-12-2025'));
+  t.eq('embedding לא שיחה', isGeminiChatModel('gemini-embedding-001'), false);
+  t.eq('tts לא שיחה', isGeminiChatModel('gemini-3.8-flash-tts'), false);
+  t.eq('image לא שיחה', isGeminiChatModel('gemini-3-pro-image'), false);
+  t.eq('veo לא שיחה', isGeminiChatModel('veo-3.1-generate-preview'), false);
+  t.eq('lyria לא שיחה', isGeminiChatModel('lyria-3.5'), false);
+  t.eq('live לא שיחה', isGeminiChatModel('gemini-3.8-live'), false);
+}
+
+await (async () => {
+  t.section('createProvider: נרמול Gemini על /models');
+  const fake = http.createServer((req, res) => {
+    if (req.url === '/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        data: [
+          { id: 'models/gemini-3.8-flash' },
+          { id: 'models/gemini-2.5-flash' },
+          { id: 'models/gemini-embedding-001' },
+          { id: 'models/gemini-3-pro-image' },
+          { id: 'models/lyria-3.5' },
+        ],
+      }));
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  const { port } = fake.address();
+  const prov = createProvider({
+    id: 'gemini', label: 'Google Gemini',
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    apiKey: 'x', prefix: 'gemini/',
+    groupOf: () => 'Gemini · Google',
+    normalizeRawId: normalizeGeminiRawId,
+    acceptRaw: isGeminiChatModel,
+    health: { enabled: false, auto: false },
+  });
+  const list = await prov.fetchModels();
+  t.ok('שליפה הצליחה', Array.isArray(list) && list.length >= 2);
+  t.eq('בלי קידומת models/ במזהה', list.every((m) => !m.id.includes('/models/')), true);
+  t.ok('כולל flash מנורמל', list.some((m) => m.id === 'gemini/gemini-3.8-flash'));
+  t.ok('כולל 2.5 (כינוי בזמן תור)', list.some((m) => m.id === 'gemini/gemini-2.5-flash'));
+  t.eq('בלי embedding', list.some((m) => /embed/i.test(m.id)), false);
+  t.eq('בלי image', list.some((m) => /image/i.test(m.id)), false);
+  t.eq('בלי lyria', list.some((m) => /lyria/i.test(m.id)), false);
+  t.eq('קטגוריה Gemini · Google', list[0].group, 'Gemini · Google');
+  await new Promise((r) => fake.close(r));
+})();
 
 // ---------------------------------------------------------------------------
 t.section('פירוק SSE');
@@ -422,6 +499,54 @@ function sendJson(res, code, obj) {
   res.end(body);
 }
 const completion = (text) => ({ id: 'cmpl', choices: [{ finish_reason: 'stop', message: { content: text } }] });
+
+t.section('Gemini מחזיר חתימות של כלים דרך הגשר');
+{
+  const calls = [
+    { id: 'first', function: { name: 'chats', arguments: '{}' }, extra_content: { google: { thought_signature: 'opaque' } } },
+    { id: 'second', function: { name: 'browsers', arguments: '{}' } },
+  ];
+  const received = [];
+  const upstream = http.createServer(async (req, res) => {
+    const body = await readReq(req);
+    if (body.messages.some((message) => message.role === 'tool')) {
+      received.push(body.messages.find((message) => message.role === 'assistant').tool_calls);
+      return sendJson(res, 200, completion('done'));
+    }
+    if (!body.stream) return sendJson(res, 200, { choices: [{ finish_reason: 'stop', message: { tool_calls: calls } }] });
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const tc of calls) res.write('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [tc] } }] }) + '\n\n');
+    res.end('data: ' + JSON.stringify({ choices: [{ finish_reason: 'stop', delta: {} }] }) + '\n\ndata: [DONE]\n\n');
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const provider = createProvider({ id: 'gemini-test', label: 'Gemini test', baseUrl: `http://127.0.0.1:${upstream.address().port}/v1`, apiKey: 'test', prefix: 'gemini/' });
+  const bridge = await provider.startBridge();
+  const request = (model, messages, stream = false) => fetch(bridge.url + '/v1/messages', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': bridge.token },
+    body: JSON.stringify({ model, messages, stream }),
+  });
+  const prompt = { role: 'user', content: 'Inspect Sol' };
+  try {
+    const stream = await (await request('gemini/streamed', [prompt], true)).text();
+    const events = stream.split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
+    const streamed = events.map((event) => event.content_block).filter((block) => block?.type === 'tool_use');
+    t.eq('קריאות בלי אינדקס נשמרות בנפרד', streamed.map((block) => block.id), ['first', 'second']);
+    t.eq('הזרם נסגר לקריאת כלי גם כשהספק שולח stop', events.find((event) => event.type === 'message_delta')?.delta.stop_reason, 'tool_use');
+    const single = await (await request('gemini/single', [prompt])).json();
+    t.eq('התשובה היחידה מסמנת קריאת כלי', single.stop_reason, 'tool_use');
+    for (const [model, content] of [['gemini/streamed', streamed], ['gemini/single', single.content], ['gemini/other', streamed]]) {
+      const results = content.map((block) => ({ type: 'tool_result', tool_use_id: block.id, content: 'ok' }));
+      const r = await request(model, [prompt, { role: 'assistant', content }, { role: 'user', content: results }]);
+      await r.text();
+    }
+    t.eq('חתימה משויכת לקריאה ולמודל המקור', received.map((list) => list.map((call) => call.extra_content?.google?.thought_signature ?? null)),
+      [['opaque', null], ['opaque', null], [null, null]]);
+  } finally {
+    bridge.server.close();
+    upstream.close();
+  }
+}
 
 /**
  * שרת OpenAI מזויף: רשימה מעורבת, ותשובת צ׳אט לפי מזהה.

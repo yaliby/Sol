@@ -6,6 +6,9 @@
 
 import { spawn, exec } from 'child_process';
 import { platform } from 'os';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import service from '../lib/managed-service.js';
 import { setTimeout as sleep } from 'timers/promises';
 
 const PORT = process.env.PORT || 4173;
@@ -49,6 +52,16 @@ async function main() {
 
   // Wait a bit for Docker to stabilize
   await sleep(1500);
+
+  if (service.installed()) {
+    const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+    const launch = spawn('/bin/bash', [path.join(root, 'launch.sh')], { stdio: 'inherit' });
+    await new Promise((resolve, reject) => {
+      launch.once('error', reject);
+      launch.once('exit', (code) => { process.exitCode = code ?? 1; resolve(); });
+    });
+    return;
+  }
 
   // Start server
   console.log('  🖥 השרת מתחיל...\n');
