@@ -4,8 +4,8 @@
    לכן: רשת קודם תמיד, והמטמון הוא רק רשת ביטחון לקליפה (HTML/CSS/JS) כדי
    שמסך ריק לא יקפוץ בשנייה שבה ה-Wi-Fi מתחלף לסלולר.
    קריאות API ו-WebSocket לא נכנסות למטמון לעולם. */
-const CACHE = 'sol-shell-v82';
-const SHELL = ['/', '/index.html', '/app.js', '/style.css', '/icon.svg'];
+const CACHE = 'sol-shell-v87';
+const SHELL = ['/', '/index.html', '/app.js', '/sol-mcp-browser.js', '/style.css', '/icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -32,7 +32,18 @@ self.addEventListener('activate', (e) => {
 const SHARE_CACHE = 'sol-share';
 const SHARE_MAX_FILES = 6;
 
+/** שיתוף אמיתי מגיע מהמערכת (Sec-Fetch-Site: none/same-origin או בלי כותרת). טופס שדף זר שלח אוטומטית נושא cross-site או Origin זר, ואז לא נוגעים ב-cache. */
+function foreignShare(request) {
+  try {
+    const sfs = request.headers.get('Sec-Fetch-Site');
+    if (sfs === 'cross-site') return true;
+    const o = request.headers.get('Origin');
+    return !!(o && o !== 'null' && o !== self.location.origin) || o === 'null';
+  } catch { return false; }
+}
+
 async function takeShare(request) {
+  if (foreignShare(request)) return Response.redirect(new URL('/', self.location.origin).href, 303);
   const cache = await caches.open(SHARE_CACHE);
   // שיתוף קודם שלא נאסף (הדף נסגר לפני שהספיק) לא מצטרף לזה שעכשיו
   for (const k of await cache.keys()) await cache.delete(k);

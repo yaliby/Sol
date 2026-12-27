@@ -73,7 +73,7 @@ function translateToolChoice(tc) {
  * Anthropic → OpenAI. `stripPrefix` מסיר את תחילית הספק ממזהה המודל: התפריט
  * מציג `local/qwen3`, והספק עצמו מכיר רק את `qwen3`.
  */
-function translateRequest(a, stripPrefix = (m) => String(m || '')) {
+function translateRequest(a, stripPrefix = (m) => String(m || ''), thoughtSignatureFor = () => null) {
   const messages = [];
   const sys = joinText(a.system);
   if (sys.trim()) messages.push({ role: 'system', content: sys });
@@ -91,10 +91,12 @@ function translateRequest(a, stripPrefix = (m) => String(m || '')) {
         // והחתימה שהמצאנו בכיוון ההפוך ממילא חסרת משמעות לספק.
         if (b.type === 'text') text += b.text || '';
         else if (b.type === 'tool_use') {
+          const signature = thoughtSignatureFor(b.id);
           toolCalls.push({
             id: b.id,
             type: 'function',
             function: { name: b.name, arguments: JSON.stringify(b.input == null ? {} : b.input) },
+            ...(signature ? { extra_content: { google: { thought_signature: signature } } } : {}),
           });
         }
       }
@@ -207,7 +209,9 @@ function resolveModelAlias(model) {
   return model;
 }
 
-function translateResponse(oa, model, fallbackIn) {
+const thoughtSignature = (call) => call.extra_content?.google?.thought_signature;
+
+function translateResponse(oa, model, fallbackIn, rememberSignature = () => {}) {
   const choice = (oa && Array.isArray(oa.choices) && oa.choices[0]) || {};
   const msg = choice.message || {};
   const content = [];
@@ -228,8 +232,12 @@ function translateResponse(oa, model, fallbackIn) {
     if (!tc || !tc.function) continue;
     let input = {};
     try { input = JSON.parse(tc.function.arguments || '{}'); } catch { input = {}; }
-    content.push({ type: 'tool_use', id: tc.id || newToolId(), name: tc.function.name, input });
+    const id = tc.id || newToolId();
+    rememberSignature(id, thoughtSignature(tc));
+    content.push({ type: 'tool_use', id, name: tc.function.name, input });
   }
+  const reason = choice.finish_reason;
+  const usedTools = content.some((b) => b.type === 'tool_use');
   if (!content.some((b) => b.type === 'text' || b.type === 'tool_use')) content.push({ type: 'text', text: '' });
   return {
     id: oa && oa.id ? String(oa.id) : newMsgId(),
@@ -237,7 +245,7 @@ function translateResponse(oa, model, fallbackIn) {
     role: 'assistant',
     model,
     content,
-    stop_reason: mapStop(choice.finish_reason) || 'end_turn',
+    stop_reason: usedTools && (!reason || reason === 'stop') ? 'tool_use' : mapStop(reason) || 'end_turn',
     stop_sequence: null,
     usage: usageOf(oa && oa.usage, fallbackIn),
   };
@@ -252,16 +260,17 @@ function translateResponse(oa, model, fallbackIn) {
  * מחייבת לסגור בלוק ואז "לפתוח אותו מחדש", מה שאי אפשר. הכלי ממילא אינו רץ
  * לפני שהארגומנטים שלמים, ולכן ההשהיה אינה נראית למשתמש.
  */
-function createStreamTranslator(res, model, fallbackIn) {
+function createStreamTranslator(res, model, fallbackIn, rememberSignature = () => {}) {
   const id = newMsgId();
   let index = -1;
   let textOpen = false;
   let thinkOpen = false;
   let hasText = false;
-  let stopReason = null;
+  let finishReason = null;
   let usage = null;
   let closed = false;
-  const toolCalls = new Map();   // index של OpenAI → { id, name, args }
+  const toolCalls = new Map();
+  const toolIndexes = new Map();
 
   const send = (event, data) => {
     if (closed) return;
@@ -306,7 +315,7 @@ function createStreamTranslator(res, model, fallbackIn) {
       if (oa.usage) usage = oa.usage;
       const choice = Array.isArray(oa.choices) && oa.choices[0];
       if (!choice) return;
-      if (choice.finish_reason) stopReason = mapStop(choice.finish_reason);
+      if (choice.finish_reason) finishReason = choice.finish_reason;
       const d = choice.delta || {};
 
       const reasoning = d.reasoning_content || d.reasoning;
@@ -324,13 +333,18 @@ function createStreamTranslator(res, model, fallbackIn) {
           send('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: t } });
         }
       }
-      for (const tc of (Array.isArray(d.tool_calls) ? d.tool_calls : [])) {
+      for (const [position, tc] of (Array.isArray(d.tool_calls) ? d.tool_calls : []).entries()) {
         if (!tc) continue;
-        const key = tc.index == null ? 0 : tc.index;
+        // Gemini can stream multiple complete calls with IDs and no indices.
+        let key = tc.index ?? toolIndexes.get(tc.id) ?? position;
+        if (tc.index == null && tc.id) {
+          while (toolCalls.get(key)?.id && toolCalls.get(key).id !== tc.id) key += 1;
+        }
         const entry = toolCalls.get(key) || { id: null, name: '', args: '' };
-        if (tc.id) entry.id = tc.id;
+        if (tc.id) { entry.id = tc.id; toolIndexes.set(tc.id, key); }
         if (tc.function && tc.function.name) entry.name = tc.function.name;
         if (tc.function && typeof tc.function.arguments === 'string') entry.args += tc.function.arguments;
+        entry.signature = thoughtSignature(tc) || entry.signature;
         toolCalls.set(key, entry);
       }
     },
@@ -350,17 +364,19 @@ function createStreamTranslator(res, model, fallbackIn) {
       // (translateRequest) בלוקים כאלה נזרקים, ולכן היא לעולם לא נשלחת לספק.
       for (const [, t] of [...toolCalls.entries()].sort((a, b) => a[0] - b[0])) {
         if (!t.name) continue;
+        const toolId = t.id || newToolId();
+        rememberSignature(toolId, t.signature);
         index += 1;
         send('content_block_start', {
           type: 'content_block_start', index,
-          content_block: { type: 'tool_use', id: t.id || newToolId(), name: t.name, input: {} },
+          content_block: { type: 'tool_use', id: toolId, name: t.name, input: {} },
         });
         send('content_block_delta', {
           type: 'content_block_delta', index,
           delta: { type: 'input_json_delta', partial_json: t.args || '{}' },
         });
         send('content_block_stop', { type: 'content_block_stop', index });
-        if (!stopReason) stopReason = 'tool_use';
+        if (!finishReason || finishReason === 'stop') finishReason = 'tool_calls';
       }
       if (!toolCalls.size && !hasText) {
         index += 1;
@@ -369,7 +385,7 @@ function createStreamTranslator(res, model, fallbackIn) {
       }
       send('message_delta', {
         type: 'message_delta',
-        delta: { stop_reason: stopReason || 'end_turn', stop_sequence: null },
+        delta: { stop_reason: mapStop(finishReason) || 'end_turn', stop_sequence: null },
         usage: usageOf(usage, fallbackIn),
       });
       send('message_stop', { type: 'message_stop' });
@@ -624,6 +640,17 @@ function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint
   let extras = {};
   let wakeProbe = null;
   const healthCfg = resolveHealthConfig(health);
+  // Claude resumes tool calls by ID. Keep opaque Gemini metadata in the bridge
+  // and attach it only when that model receives its own tool call back.
+  const thoughtSignatures = new Map();
+  const signatureKey = (model, toolId) => model + '\0' + toolId;
+  function rememberSignature(model, toolId, signature) {
+    if (typeof signature !== 'string' || !signature) return;
+    const key = signatureKey(model, toolId);
+    thoughtSignatures.delete(key);
+    thoughtSignatures.set(key, signature);
+    if (thoughtSignatures.size > 1024) thoughtSignatures.delete(thoughtSignatures.keys().next().value);
+  }
 
   let modelIds = new Set();
   let lastModels = null;
@@ -1007,8 +1034,9 @@ function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint
   }
   function reconfigure({ baseUrl, apiKey, timeoutMs } = {}) {
     const url = baseUrl != null ? normalizeLocalUrl(baseUrl) : null;
-    if (url) BASE_URL = url;
-    if (apiKey != null && String(apiKey).trim()) API_KEY = String(apiKey).trim();
+    if (url && url !== BASE_URL) { BASE_URL = url; thoughtSignatures.clear(); }
+    const suppliedKey = String(apiKey ?? '').trim();
+    if (suppliedKey && suppliedKey !== API_KEY) { API_KEY = suppliedKey; thoughtSignatures.clear(); }
     if (timeoutMs !== undefined) {
       const n = Number(timeoutMs);
       REQUEST_TIMEOUT_MS = (Number.isFinite(n) && n > 0) ? Math.round(n) : 600000;
@@ -1027,7 +1055,9 @@ function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint
     catch (e) { return sendError(res, 400, 'גוף בקשה לא תקין: ' + e.message); }
 
     const model = String(anth.model || '');
-    const body = applyProviderExtras(translateRequest(anth, upstreamModel), extras);
+    const signatureFor = (toolId) => thoughtSignatures.get(signatureKey(model, toolId));
+    const remember = (toolId, signature) => rememberSignature(model, toolId, signature);
+    const body = applyProviderExtras(translateRequest(anth, upstreamModel, signatureFor), extras);
     // ה-CLI מציג ניצול הקשר כבר בתחילת התור, אבל השימוש מדווח רק בסוף.
     const estIn = estimateTokens(body.messages);
 
@@ -1064,7 +1094,7 @@ function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint
     if (!body.stream) {
       const text = await readBody(up).catch(() => null);
       if (text == null) return sendError(res, 502, 'קריאת התשובה מ-' + label + ' נכשלה');
-      try { return sendJson(res, translateResponse(JSON.parse(text), model, estIn)); }
+      try { return sendJson(res, translateResponse(JSON.parse(text), model, estIn, remember)); }
       catch (e) { return sendError(res, 502, 'התשובה מ-' + label + ' לא הייתה JSON תקין: ' + e.message); }
     }
 
@@ -1074,7 +1104,7 @@ function createProvider({ id, label, baseUrl, apiKey, prefix, timeoutMs, envHint
       Connection: 'keep-alive',
     });
     res.flushHeaders?.();
-    const tr = createStreamTranslator(res, model, estIn);
+    const tr = createStreamTranslator(res, model, estIn, remember);
 
     let buf = '';
     up.on('data', (c) => {
@@ -1188,6 +1218,10 @@ function loadProviders(overrides = {}) {
       groupOf: () => 'מודלים מקומיים',
       timeoutMs: Number(localOver.timeoutMs != null ? localOver.timeoutMs : process.env.LOCAL_TIMEOUT_MS) || 0,
       envHint: 'LOCAL_BASE_URL',
+      // חריג לבדיקות הבריאות: מודל ש-GET /v1/models החזיר כבר מחובר, והבורר
+      // מציג אותו גם אם פינג השיחה נכשל (מנוע שעוד נטען, או טעינה שנקטעה).
+      // כשל אמיתי ידווח בתור עצמו, לא ע"י הסתרה מהרשימה.
+      health: { enabled: false },
     },
     {
       id: 'omniroute',

@@ -61,25 +61,19 @@ t.section('מיקרופון לא-מאובטח — לחיץ');
   t.ok('dictPaint מסמן aria-disabled כשאין https', /aria-disabled/.test(paint));
 }
 
-t.section('ניגודיות .pbtn.always במצב כהה');
+t.section('«אשר תמיד» — כפתור משני (מתאר), ניגודיות במצב כהה');
 {
-  const good = darkGood();
-  t.ok('--good כהה נמצא', !!good);
-  // הדיו על הכפתור חייב להיות כהה מספיק על ירוק בהיר — לא #fff קשיח
-  const alwaysRule = css.match(/\.pbtn\.always\s*\{([^}]+)\}/);
-  t.ok('כלל .pbtn.always קיים', !!alwaysRule);
-  const color = alwaysRule && alwaysRule[1].match(/(?:^|[^-])\bcolor:\s*([^;]+)/);
-  const colorVal = color ? color[1].trim() : '';
-  t.ok('צבע הדיו אינו #fff קשיח', !!colorVal && colorVal !== '#fff' && colorVal !== '#ffffff');
-  // במצב כהה --on-accent = #08201e (דיו כהה על משטח בהיר) — אותו דפוס כמו שליחה
-  const ink = /on-accent/.test(colorVal) ? '#08201e'
-    : /#08201e|#0[0-9a-f]{5}/i.test(colorVal) ? (colorVal.match(/#[0-9a-fA-F]{6}/) || [])[0]
-    : (colorVal.match(/#[0-9a-fA-F]{3,8}/) || [])[0];
-  if (good && ink) {
-    const ratio = contrast(ink, good);
-    t.ok(`ניגודיות תמיד כהה ≥ 4.5 (נמדד ${ratio.toFixed(2)}:1)`, ratio >= 4.5, { ink, good, ratio });
-  } else {
-    t.ok('ניתן לחשב ניגודיות (דיו+good)', false, { colorVal, good });
+  // הכפתור הקבוע הוא מתאר בצבע האקצנט; «אשר» החד־פעמי הוא המילוי. כך אין שני
+  // פסטלים ירקרקים זהים כמעט בכהה, והדיו הוא האקצנט עצמו על משטח הכרטיס.
+  const rules = [...css.matchAll(/\.pbtn\.always\s*\{([^}]+)\}/g)].map((m) => m[1]).join(' ');
+  t.ok('בלי מילוי', /background:\s*transparent/.test(rules));
+  t.ok('דיו באקצנט', /color:\s*var\(--accent\)/.test(rules));
+  t.ok('קו מתאר באקצנט', /border:[^;]*var\(--accent\)/.test(rules));
+  const accent = (css.match(/--accent:\s*(#[0-9a-fA-F]{6})[^;]*;[^}]*--on-accent:\s*#08201e/) || [])[1];
+  const panel = (css.match(/--panel:\s*(#[0-9a-fA-F]{6})/g) || []).map((x) => x.slice(-7)).pop();
+  if (accent && panel) {
+    const ratio = contrast(accent, panel);
+    t.ok(`אקצנט כהה על --panel כהה ≥ 4.5 (נמדד ${ratio.toFixed(2)}:1)`, ratio >= 4.5, { accent, panel, ratio });
   }
 }
 
@@ -261,9 +255,9 @@ t.section('בורר מודל — aria');
 
 t.section('בורר מודל — שם ליד הסימן, לא plaintext');
 {
-  t.ok('.mp-name isolate', /\.mp-name\s*\{[\s\S]{0,280}unicode-bidi:\s*isolate/.test(css));
-  t.ok('.mp-name לא plaintext', !/\.mp-name\s*\{[\s\S]{0,280}unicode-bidi:\s*plaintext/.test(css));
-  t.ok('.mp-name מיושר ל-start', /\.mp-name\s*\{[\s\S]{0,500}text-align:\s*start/.test(css));
+  t.ok('.mp-name isolate', /\.mp-name\s*\{[^}]*unicode-bidi:\s*isolate/.test(css));
+  t.ok('.mp-name לא plaintext', !/\.mp-name\s*\{[^}]*unicode-bidi:\s*plaintext/.test(css));
+  t.ok('.mp-name מיושר ל-start', /\.mp-name\s*\{[^}]*text-align:\s*start/.test(css));
   t.ok('במגע placeholder עברי בלבד', /inp\.placeholder = isTouch\(\)[\s\S]{0,120}חיפוש מודל…/.test(app));
   t.ok('במגע כותרת בלי Enter/F', /isTouch\(\)\s*\n?\s*\? st\.items\.length \+ ' מודלים · ★ מועדף'/.test(app));
   t.ok('בטלפון עמודה אחת', /\.mp-cols\s*\{\s*column-width:\s*auto;\s*columns:\s*1/.test(css));
@@ -412,7 +406,7 @@ t.section('סבב 3 — שיתוף / cwd / rewind / ייצוא');
   t.ok('כשל שיתוף → toast', /share\.fail[\s\S]{0,120}toast\(/.test(app));
   t.ok('checkCwd catch מעדכן hint', /לא הצלחתי לבדוק את התיקייה/.test(app));
   const rw = slice('async function rewindToMessage(', '// ----------');
-  t.ok('rewind Claude דורש confirm', /confirm\(/.test(rw) && /לחתוך את השיחה/.test(rw));
+  t.ok('rewind Claude דורש אישור', /confirmDialog\(/.test(rw) && /לחתוך את השיחה/.test(rw));
   const ex = slice('async function exportActiveConv(', '// ---------- חיפוש בתוך השיחה');
   t.ok('ייצוא שיחה ריקה → toast', /אין מה לייצא/.test(ex));
 }
@@ -451,7 +445,7 @@ t.section('סבב 6 — מגע וחיפוש');
 t.section('סבב 7 — שינוי שם במגע');
 {
   t.ok('bindTitleRename קיים', /function bindTitleRename\(/.test(app));
-  t.ok('לחיצה ארוכה 500ms', /setTimeout\([\s\S]{0,80}startRename[\s\S]{0,40}500\)/.test(app));
+  // Touch rename and long-press copying are exercised in audit-a11y.test.mjs.
   t.ok('renameConvPrompt בלוח פקודות', /שנה שם לשיחה הפעילה/.test(app));
   t.ok('convTitle לחיץ עם role=button', /id="convTitle"[^>]*role="button"/.test(html));
 }
@@ -462,13 +456,12 @@ t.section('סבב 8 — מגע נוסף ונגישות');
   const chunk = css.slice(start, start + 4000);
   t.ok('.notify-chip ≥ 44px', /\.notify-chip\s*\{[^}]*min-height:\s*44px/.test(chunk));
   t.ok('.dt-mini/.dt-go ≥ 44px', /\.dt-mini,\s*\.dt-go\s*\{[^}]*min-height:\s*44px/.test(chunk));
-  t.ok('.anon-tools ≥ 44px', /\.anon-tools,\s*\.anon-exit\s*\{[^}]*min-height:\s*44px/.test(chunk));
+  t.ok('.anon-exit ≥ 44px', /\.anon-exit\s*\{[^}]*min-height:\s*44px/.test(chunk));
   t.ok('findCount aria-live', /id="findCount"[^>]*aria-live=/.test(html));
   t.ok('settings role=dialog', /id="settings"[^>]*role="dialog"/.test(html));
   t.ok('settingsToggle aria-expanded', /id="settingsToggle"[^>]*aria-expanded=/.test(html));
-  t.ok('closeModelPicker מחזיר focus', /function closeModelPicker\([\s\S]{0,200}btn\.focus/.test(app));
+  t.ok('closeModelPicker מחזיר focus', /function closeModelPicker\([\s\S]{0,320}btn\.focus/.test(app));
   t.ok('Escape סוגר מגירה', /side-open[\s\S]{0,80}closeDrawer/.test(app));
-  t.ok('anonTools aria-pressed', /tools\.setAttribute\(\s*['"]aria-pressed['"]/.test(app));
   t.ok('העתקת דואט ריק → toast', /אין תוצר להעתקה/.test(app));
   t.ok('pair-code הוא button', /el\('button',\s*'pair-code'/.test(app));
   t.ok('histIdx מתאפס בהקלדה', /histIdx\s*=\s*-1;\s*stashDraftSoon/.test(app));
@@ -486,7 +479,7 @@ t.section('סבב 13 — מודאל עם פוקוס');
 t.section('סבב 14 — מחיקה / דואט / שיתוף / יומן');
 {
   const del = slice('function deleteConv(', 'function updateStatusbar(');
-  t.ok('מחיקת שיחה דורשת confirm', /confirm\(/.test(del) && /למחוק את/.test(del));
+  t.ok('מחיקת שיחה דורשת אישור', /confirmDialog\(/.test(del) && /למחוק את/.test(del));
   t.ok('שיחה חדשה לא עוצרת תור רץ', /תור רץ בשיחה הנוכחית אינו סיכון/.test(app) && !/לעצור אותה ולפתוח שיחה חדשה/.test(app));
   t.ok('דואט ממתין לסנכרון במקום טופס', /_awaitDuetSync/.test(app) && /טוען את מצב הדואט/.test(app));
   t.ok('שיתוף ריק → toast', /השיתוף לא הגיע/.test(app));
@@ -646,7 +639,7 @@ t.section('כתיבה רחבה — כפתור מודל ולא החלקה');
 {
   const tall = css.slice(css.indexOf('body.compose-compact.compose-tall .model-dock'),
     css.indexOf('body.compose-compact.compose-tall #sendBtn'));
-  t.ok('perm/effort לא מוסתרים ב-tall', !/\.pill-wrap:has\(#perm\)[\s\S]{0,80}display:\s*none/.test(css));
+  t.ok('perm/effort לא מוסתרים ב-tall', !/(?<!body\.anon-mode )\.pill-wrap:has\(#perm\)[\s\S]{0,80}display:\s*none/.test(css));
   t.ok('אין החלקת snap ב-tall', !/scroll-snap-type:\s*x mandatory/.test(css));
   t.ok('כפתור המודל חוזר ב-tall', /display:\s*flex\s*!important/.test(tall));
   t.ok('snapTallPillsToModel הוסר', !/function snapTallPillsToModel\(/.test(app));

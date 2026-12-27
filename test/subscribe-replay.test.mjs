@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { runner } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
-const { resetReplaySince } = require('../lib/subscribe-replay.js');
+const { resetReplaySince, keepForReplay } = require('../lib/subscribe-replay.js');
 
 const t = runner('השלמת יומן ב-reset (בלי כפילויות ברענון)');
 
@@ -50,6 +50,16 @@ t.section('יומן שצבר תור ישן + תור רץ — רק התור הח�
     ],
   };
   t.eq('מדלגים על התור שכבר בדיסק', resetReplaySince(s), 3);
+}
+
+t.section('סשן שהיומן שלו הוא העותק היחיד לא נמחק בשקט');
+{
+  t.eq('תור שלא נשמר נשאר ל-reset הבא', keepForReplay({ unsavedFrom: 12, running: false }), true);
+  t.eq('גם כשהתור עוד רץ', keepForReplay({ unsavedFrom: 4, running: true }), true);
+  t.eq('אחרי שהדיסק תפס אותו — מותר לפנות', keepForReplay({ unsavedFrom: null, running: false }), false);
+  t.eq('בלי סשן', keepForReplay(null), false);
+  const src = require('node:fs').readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  t.ok('reapIdle באמת שואל את זה', /if \(keepForReplay\(s\)\) continue;/.test(src));
 }
 
 t.section('קצוות');

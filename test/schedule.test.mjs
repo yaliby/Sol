@@ -274,6 +274,7 @@ t.section('הממשק');
   t.ok('כפתור שעון במחבר', /id="schedBtn"/.test(html));
   t.ok('רצועת תזמונים', /id="schedStrip"/.test(html));
   t.ok('טופס תזמון', /function openSchedule\(/.test(app));
+  t.ok('שעה נבדקת לפני הכרזת הצלחה', /function schedTimeError\(/.test(app) && /schedTimeError\(at\)/.test(app));
   t.ok('שולח schedule_add', /sendQueueCmd\('schedule_add'/.test(app));
   t.ok('צובע מודל והרשאות בטופס', /fillSchedPerms\(/.test(app) && /permissionMode: perm\.value/.test(app));
   t.ok('/later פותח את הטופס', /'\/later':\s*\(arg\)\s*=>\s*openSchedule/.test(app));

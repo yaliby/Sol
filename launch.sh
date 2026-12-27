@@ -9,7 +9,7 @@
 set -u
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PORT="${PORT:-4173}"
-URL="http://localhost:${PORT}"
+URL="https://localhost:${PORT}"
 APP_CLASS="sol"
 LOG="/tmp/sol-launch.log"
 RULE_ID="a7c3e91b-rtl1-4c0d-9e2a-claude0rtl001"
@@ -20,7 +20,14 @@ port_up() { (exec 3<>"/dev/tcp/127.0.0.1/${PORT}") 2>/dev/null && exec 3>&- 2>/d
 
 server_healthy() {
   if command -v curl >/dev/null 2>&1; then
-    [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "${URL}/")" = "200" ]
+    local scheme
+    for scheme in https http; do
+      if curl -kfSs --max-time 2 "${scheme}://localhost:${PORT}/api/restart/status" 2>/dev/null | grep -q '"boot"'; then
+        URL="${scheme}://localhost:${PORT}"
+        return 0
+      fi
+    done
+    return 1
   else
     port_up
   fi
@@ -134,14 +141,30 @@ EOF
   fi
 }
 
-if server_healthy && server_stale; then
+managed=false
+if [[ "$PORT" = 4173 ]] && command -v systemctl >/dev/null &&
+    [[ "$(systemctl --user show sol.service -p WorkingDirectory --value 2>/dev/null)" = "$DIR" ]]; then
+  managed=true
+fi
+if ! "$managed" && server_healthy && server_stale; then
   echo "launch: השרת עלה לפני עדכון server.js — מפעיל מחדש" >>"$LOG"
   stop_server
 fi
 
 if ! server_healthy; then
-  port_up && stop_server
-  start_server || echo "launch: השרת לא עלה — ראו /tmp/sol.log" >>"$LOG"
+  if "$managed"; then
+    systemctl --user start sol.service || exit 1
+    for _ in $(seq 1 50); do server_healthy && break; sleep 0.2; done
+  else
+    port_up && stop_server
+    start_server
+  fi
+  server_healthy || echo "launch: השרת לא עלה — ראו /tmp/sol.log" >>"$LOG"
+fi
+
+if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  echo "Sol: $URL"
+  exit 0
 fi
 
 ensure_kwin_rule

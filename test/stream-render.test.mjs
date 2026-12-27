@@ -51,9 +51,9 @@ const stream = (event, seq) => evt({ type: 'stream_event', event }, seq);
 try {
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await page.goto(srv.url);
-  await page.waitFor('typeof handleServer === "function" && storeReady && store.convs.length > 0');
+  await page.waitFor('typeof handleServer === "function" && storeReady && store.convs.length > 0 && lastBoot && !syncing');
   await page.eval(`(async () => {
-    const c = store.convs[0]; await ensureLoaded(c.id); activeId = c.id; subId = c.id;
+    const c = store.convs[0]; await ensureLoaded(c.id); activeId = c.id; subId = c.id; subSeq = 0;
     renderConversation();
   })()`);
 

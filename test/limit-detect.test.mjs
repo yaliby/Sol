@@ -127,7 +127,7 @@ t.section('השרת — מסלול ראשי מובנה');
   t.ok('rate_limit → signalFromRateLimit', /signalFromRateLimit\(evt\.rate_limit_info\)/.test(srv));
   t.ok('limitSignal על הסשן', /limitSignal:\s*null/.test(srv));
   t.ok('onCliResult מעדיף limitSignal', /const hit = s\.limitSignal \|\| signalFromText\(errText\)/.test(srv));
-  t.ok('onLimitHit מסווג מובנה קודם', /let cls = classifyFromSignal\(signal\)/.test(srv));
+  t.ok('onLimitHit מסווג מובנה קודם', /cls = classifyFromSignal\(signal\)/.test(srv));
   t.ok('classifyLimit רק כגיבוי', /if \(!cls\) \{\s*try \{ cls = await classifyLimit/.test(srv));
   // אסור שהמסלול הראשי ימציא טקסט סינתטי ל־LIMIT_RE
   t.ok('בלי synthetic usage limit reached מ-rejected',

@@ -49,14 +49,14 @@ const reset = () => page.eval(`(async () => {
   c.messages = [{ role: 'user', text: 'בקשה' }];
   c.loaded = true; live = null; streamOwnerId = null; busy = false; awaitingServer = false;
   if (typeof pendingPerms !== 'undefined') pendingPerms.clear();
-  activeId = c.id; subId = c.id; renderConversation();
+  activeId = c.id; subId = c.id; subSeq = 0; renderConversation();
   await new Promise((r) => setTimeout(r, 80));
 })()`);
 
 try {
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await page.goto(srv.url);
-  await page.waitFor('typeof handleServer === "function" && storeReady && store.convs.length > 0');
+  await page.waitFor('typeof handleServer === "function" && storeReady && store.convs.length > 0 && lastBoot && !syncing');
   await reset();
 
   // -------------------------------------------------------------------------
@@ -207,6 +207,36 @@ try {
     t.ok('יש כרטיס שהשרת עלה', sealed.halt.includes('השרת עלה מחדש'), sealed.halt);
     t.eq('והוא נשמר בתמליל', sealed.reason, 'server_restart');
     t.ok('עם כפתור המשך', sealed.halt.includes('המשך'), sealed.halt);
+  }
+
+  // -------------------------------------------------------------------------
+  t.section('ניתוק נוסף באמצע השלמת תשובה');
+  {
+    await reset();
+    const sync = { kind: 'sync', convId: CONV.id, mode: 'catchup', running: false, seq: 9 };
+    const firstReplay = stream({ type: 'content_block_delta', index: 0,
+      delta: { type: 'text_delta', text: ' והמשך' } }, 5);
+    await feed([
+      { kind: 'busy', convId: CONV.id, running: true, seq: 1 },
+      stream({ type: 'message_start' }, 2),
+      stream({ type: 'content_block_start', index: 0, content_block: { type: 'text' } }, 3),
+      stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'התחלה' } }, 4),
+      sync,
+    ]);
+    t.eq('הסנכרון משאיר את התור פתוח להשלמה', await page.eval('busy'), true);
+    t.eq('ההשלמה עוד לא נחשבת כאילו התקבלה', await page.eval('subSeq'), 4);
+
+    await feed([firstReplay, sync, firstReplay]);
+    t.eq('ניתוק נוסף ממשיך אחרי העדכון האחרון שהתקבל', await page.eval('subSeq'), 5);
+    await feed([
+      stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' עד הסוף.' } }, 6),
+      stream({ type: 'content_block_stop', index: 0 }, 7),
+      evt({ type: 'result', subtype: 'success' }, 8),
+      { kind: 'busy', convId: CONV.id, running: false, seq: 9 },
+    ]);
+    const reply = await page.eval(`activeConv().messages.at(-1)?.blocks?.filter((b) => b.type === 'text').map((b) => b.text).join('')`);
+    t.eq('התשובה השלמה נשמרת פעם אחת', reply, 'התחלה והמשך עד הסוף.');
+    t.eq('רק אחרי ההשלמה נסגר התור', await page.eval('busy'), false);
   }
 
   // -------------------------------------------------------------------------

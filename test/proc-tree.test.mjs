@@ -28,6 +28,10 @@ t.section('שמות');
 {
   t.eq('חבילה', mcpName('npm exec @playwright/mcp@latest'), 'Playwright');
   t.eq('קובץ בינארי', mcpName('/opt/bin/blender-mcp'), 'Blender');
+  t.eq('השם של בלנדר גובר על חבילת Playwright באותה שורה',
+    mcpName('node lazy-mcp.mjs blender -- npx -y @playwright/mcp@latest'), 'Blender');
+  t.eq('השם של Playwright גובר על הבינארי של בלנדר באותה שורה',
+    mcpName('node /opt/lazy-mcp.mjs playwright -- /bin/blender-mcp'), 'Playwright');
   t.eq('מעטפת npm', isLauncher(world[12]), true);
   t.eq('sh שמקים mcp', isLauncher(world[13]), true);
   t.eq('פקודה של המשתמש אינה מעטפת', isLauncher(world[20]), false);

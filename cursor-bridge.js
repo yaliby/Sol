@@ -23,6 +23,7 @@ const { makeChatTitle } = require('./lib/chat-title');
    ========================================================================== */
 'use strict';
 
+const spawnWorker = require('./lib/spawn-worker');
 const { spawn, execFile } = require('child_process');
 const { EventEmitter } = require('events');
 const https = require('https');
@@ -32,6 +33,7 @@ const os = require('os');
 const fs = require('fs');
 const crypto = require('crypto');
 
+const mcpSelect = require('./lib/mcp-select');
 const BIN = process.env.CURSOR_AGENT_BIN || 'cursor-agent';
 /** כל מזהי המודלים של Cursor נושאים את הקידומת הזו לאורך כל המערכת: היא מה
  *  שמבדיל אותם ממודל Anthropic ישיר בעל אותו שם, והיא הבסיס ל-transportOf. */
@@ -613,6 +615,17 @@ class CursorChild extends EventEmitter {
     // בתור מיד אחרי אירוע ה-result, ואילו אירוע ה-close של התהליך מגיע רק
     // אחריו — בלי ההמתנה הזו כל פרומפט משורשר היה נדחה כ"תור כבר רץ".
     this.pending = null;
+    // Cursor קורא את ~/.cursor/mcp.json של הבית, בלי דגל בחירה. בלי הבית
+    // הזמני הזה כל הרצה מעלה את כל השרתים שבקובץ — גם כשסומן רק אחד.
+    this.mcpHome = null;
+    if (Array.isArray(opts.mcp)) {
+      try {
+        const servers = mcpSelect.cursorServers(opts.mcp, opts.cwd, os.homedir(), opts.mcpInjected);
+        this.mcpHome = mcpSelect.cursorHome(os.homedir(), servers);
+      } catch (e) {
+        this._err('[sol] הכנת שרתי MCP ל-Cursor נכשלה: ' + e.message + '\n');
+      }
+    }
   }
 
   /** ה-PID של התור שרץ עכשיו. בין תורות אין תהליך — החיקוי עצמו אינו תהליך מערכת. */
@@ -717,7 +730,7 @@ class CursorChild extends EventEmitter {
   _preamble() {
     const parts = [];
     if (this.opts.systemPrompt) parts.push(this.opts.systemPrompt);
-    if (this.opts.noTools) {
+    if (this.opts.noTools && !this.opts.allowSolMcp) {
       parts.push('No tools are available to you in this run: never call, emit, simulate or narrate a tool call. '
         + 'Answer directly from your own knowledge, and if something would genuinely require reading files, '
         + 'running commands or searching, say so plainly instead of pretending to do it.');
@@ -747,7 +760,7 @@ class CursorChild extends EventEmitter {
 
     let child;
     try {
-      child = spawn(BIN, args, { cwd: o.cwd, env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawnWorker(BIN, args, { cwd: o.cwd, env: this._env(), stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) {
       this._err('[sol] הפעלת cursor-agent נכשלה: ' + e.message + '\n');
       this._syntheticResult(true, 'הפעלת cursor-agent נכשלה: ' + e.message);
@@ -797,6 +810,14 @@ class CursorChild extends EventEmitter {
     });
   }
 
+  _env() {
+    // opts.env: סביבה בלי מפתחות הספקים שנטענו מ-.env (ראו childEnv בשרת)
+    const base = this.opts.env || process.env;
+    if (!this.mcpHome) return base;
+    // ה-HOME הזמני רק מחליף את רשימת ה-MCP; ההתחברות של Cursor יושבת ב-~/.config/cursor
+    return { ...base, HOME: this.mcpHome, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config') };
+  }
+
   /** קטיעת התור הרץ. ההקשר לא נפגע — הוא שמור אצל Cursor, וה-resume הבא ימשיך. */
   interrupt() { if (this.turn) { try { this.turn.kill('SIGTERM'); } catch {} } }
 
@@ -804,6 +825,10 @@ class CursorChild extends EventEmitter {
     const signal = sig || 'SIGTERM';
     this.closed = true;
     this.pending = null;
+    if (this.mcpHome) {
+      try { fs.rmSync(this.mcpHome, { recursive: true, force: true }); } catch {}
+      this.mcpHome = null;
+    }
     if (this.turn) { try { this.turn.kill(signal); } catch {} this.turn = null; }
     // היציאה מדווחת עם האות שהרג, ולא כיציאה נקייה. זה מה שמאפשר לשרת להבדיל
     // בין "עצרת" (SIGINT) לבין נפילה — אותה הבחנה בדיוק שהוא עושה ל-Claude,

@@ -226,6 +226,24 @@ t.section('קריאה אחת ל-CLI, גם במקביל');
   await caps.mcpList();
   t.eq('אחרי שפג — קריאה חדשה', calls, 3);
 
+  // plugin חדש: installed_plugins.json משתנה → המטמון נזרק בלי לחכות ל-TTL
+  const fsm = await import('node:fs'), osm = await import('node:os'), pm = await import('node:path');
+  const ph = fsm.mkdtempSync(pm.join(osm.tmpdir(), 'sol-plug-'));
+  fsm.mkdirSync(pm.join(ph, '.claude', 'plugins'), { recursive: true });
+  const pf = pm.join(ph, '.claude', 'plugins', 'installed_plugins.json');
+  fsm.writeFileSync(pf, '{}');
+  let pcalls = 0;
+  const pc = createAgentCaps({
+    home: ph, ttlMs: 30000,
+    execFile: (cmd, args, opts, cb) => { pcalls++; cb(null, ''); },
+  });
+  await pc.mcpList(); await pc.mcpList();
+  t.eq('בלי שינוי ב-plugins — מהמטמון', pcalls, 1);
+  fsm.writeFileSync(pf, '{"x":1}'); fsm.utimesSync(pf, new Date(), new Date(Date.now() + 5000));
+  await pc.mcpList();
+  t.eq('plugin חדש — קריאה מחדש מיד', pcalls, 2);
+  fsm.rmSync(ph, { recursive: true, force: true });
+
   // ה-CLI שאינו מותקן: ‎err‎ מלא ו-stdout ריק. עדיין רוצים את שרתי Cursor.
   const noCli = createAgentCaps({
     home: HOME,

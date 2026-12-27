@@ -31,6 +31,7 @@ const { spawn } = require('child_process');
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('9.9.9 (Claude Code)'); process.exit(0); }
 if (!args.includes('stream-json')) process.exit(0);
+try { require('fs').appendFileSync(require('path').join(process.env.HOME, 'claude.pids'), process.pid + '\\n'); } catch {}
 const sid = 'fake-' + process.pid;
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: sid, ...o }) + '\\n');
 let started = false;
@@ -63,8 +64,20 @@ srv.stdout.on('data', (b) => { srvOut += b; });
 srv.stderr.on('data', (b) => { srvOut += b; });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws = null;
+// ה-claude המדומה ורשימת ילדיו שורדים את הריגת השרת אם הוא נהרג ב-SIGKILL;
+// כך נשארו שבעה תהליכים יתומים בני ימים. רושמים אותם ומחסלים בסוף.
+const killFakes = () => {
+  let pids = [];
+  try { pids = fs.readFileSync(path.join(HOME, 'claude.pids'), 'utf8').split('\n').filter(Boolean).map(Number); } catch {}
+  for (const pid of pids) {
+    let kids = [];
+    try { kids = fs.readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').split(/\s+/).filter(Boolean).map(Number); } catch {}
+    for (const k of [...kids, pid]) { try { process.kill(k, 'SIGKILL'); } catch {} }
+  }
+};
 const cleanup = () => {
   try { ws && ws.close(); } catch {}
+  killFakes();
   try { process.kill(srv.pid); } catch {}
   try { fs.rmSync(HOME, { recursive: true, force: true }); } catch {}
 };

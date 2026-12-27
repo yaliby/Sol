@@ -25,21 +25,26 @@ const cleanup = async () => { try { await page.close(); } catch {} try { await b
 process.on('exit', () => srv.stop());
 
 try {
+  // Install before navigation so an initial poll cannot later overwrite the
+  // fixture with the real test server's empty process list.
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    window.__sent = []; window.__procSnapshot = { max: 6, sessions: [] };
+    window.__realFetch = window.fetch.bind(window);
+    window.fetch = async (u, o) => {
+      if (String(u).includes('/api/procs/signal')) { window.__sent.push(JSON.parse(o.body)); return new Response('{"ok":true}', { status: 200 }); }
+      if (String(u).includes('/api/procs')) return new Response(JSON.stringify(window.__procSnapshot), { status: 200 });
+      return window.__realFetch(u, o);
+    };
+  ` });
   await page.goto(srv.url);
   await page.waitFor('typeof syncProcDock === "function" && storeReady && store.convs.length > 0');
   await page.eval(`(async () => {
     await ensureLoaded('dock-seed'); activeId = 'dock-seed'; renderConversation(); renderConvList();
-    window.__sent = []; window.__realFetch = window.fetch.bind(window);
-    window.fetch = ((orig) => async (u, o) => {
-      if (String(u).includes('/api/procs/signal')) { window.__sent.push(JSON.parse(o.body)); return new Response('{"ok":true}', { status: 200 }); }
-      if (String(u).includes('/api/procs')) return new Response(JSON.stringify({ max: 6, sessions: procSnap.sessions }), { status: 200 });
-      return orig(u, o);
-    })(window.fetch);
-    procSnap = { max: 6, sessions: [{ convId: 'dock-seed', running: true, alive: true, pid: 5, cwd: '/tmp', model: '', agent: 'claude', title: 'x', children: [
+    window.__procSnapshot = { max: 6, sessions: [{ convId: 'dock-seed', running: true, alive: true, pid: 5, cwd: '/tmp', model: '', agent: 'claude', title: 'x', children: [
       { pid: 11, kind: 'mcp', label: 'Blender', state: 'S', depth: 0, via: '', ageMs: 120000, cmd: 'uvx blender-mcp' },
       { pid: 20, kind: 'shell', label: 'npm run dev', state: 'R', depth: 0, via: '', ageMs: 5000, cmd: 'bash -lc npm run dev' },
     ]}]};
-    syncProcChip();
+    await procFetch();
   })()`);
 
   t.section('תצוגה בתוך השיחה');
@@ -60,15 +65,15 @@ try {
 
   t.section('ניהול');
   await page.eval(`document.querySelectorAll('.dock-row')[1].querySelector('.dock-btn.kill').click()`);
-  await page.waitFor('window.__sent.length === 1');
+  await page.waitFor('window.__sent.length === 1 && procBusy.size === 0');
   const sent = await page.eval('window.__sent[0]');
   t.eq('הרוג נשלח עם PID נכון', sent, { convId: 'dock-seed', pid: 20, action: 'kill' });
   await page.eval(`document.querySelectorAll('.dock-row')[0].querySelector('.dock-btn').click()`);
-  await page.waitFor('window.__sent.length === 2');
+  await page.waitFor('window.__sent.length === 2 && procBusy.size === 0');
   t.eq('עצור נשלח', (await page.eval('window.__sent[1]')).action, 'stop');
 
   t.section('השהיה → המשך');
-  await page.eval(`procSnap.sessions[0].children[0].state = 'T'; procDockSig = ''; syncProcDock();`);
+  await page.eval(`(async () => { window.__procSnapshot.sessions[0].children[0].state = 'T'; await procFetch(); })()`);
   const paused = await page.eval(`(() => {
     const r = document.querySelectorAll('.dock-row')[0];
     return { cls: r.classList.contains('paused'), btn: r.querySelectorAll('.dock-btn')[1].textContent };
@@ -83,12 +88,12 @@ try {
   t.section('קיפול והיעלמות');
   await page.eval(`document.querySelector('.dock-head').click()`);
   t.ok('קיפול מסתיר שורות', await page.eval(`document.querySelectorAll('.dock-row').length === 0 && !!document.querySelector('.proc-dock')`));
-  await page.eval(`procSnap.sessions[0].children = []; syncProcChip();`);
+  await page.eval(`(async () => { window.__procSnapshot.sessions[0].children = []; await procFetch(); })()`);
   t.ok('בלי תהליכים אין כרטיס', await page.eval(`!document.querySelector('.proc-dock')`));
 
-  await page.eval(`procSnap.sessions[0].children = [
+  await page.eval(`(async () => { window.__procSnapshot.sessions[0].children = [
     { pid: 11, kind: 'mcp', label: 'Blender', state: 'S', depth: 0, via: '', ageMs: 120000, cmd: 'uvx blender-mcp' },
-    { pid: 20, kind: 'shell', label: 'npm run dev', state: 'T', depth: 0, via: '', ageMs: 300000, cmd: 'bash -lc npm run dev' }]; procDockOpen = true; procDockSig = ''; syncProcChip();`);
+    { pid: 20, kind: 'shell', label: 'npm run dev', state: 'T', depth: 0, via: '', ageMs: 300000, cmd: 'bash -lc npm run dev' }]; procDockOpen = true; await procFetch(); })()`);
   fs.writeFileSync('/tmp/proc-dock.png', Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
 
   t.section('אימות בשרת');

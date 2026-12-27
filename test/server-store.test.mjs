@@ -131,6 +131,22 @@ t.section('כתיבה, קריאה, ובדיקת גרסה');
   t.eq('גרסה 2', r.data.rev, 2);
 }
 
+t.section('כרטיסים שנולדים בממשק שורדים שמירה (GOD, Router)');
+{
+  const blocks = [
+    { type: 'god', at: 5, items: [{ id: 'g1', tool: 'Bash', desc: 'ls', input: { command: 'ls' }, at: 4 }] },
+    { type: 'router', id: 'r1', state: 'synth', planner: 'm', choices: [{ id: 'x' }], routerModel: 'zz',
+      tasks: [{ id: 't1', title: 'א', model: 'm', status: 'ok', readOnly: false, applied: 'applied', changed: ['b.txt'] }] },
+  ];
+  const c = conv({ id: 'blk1', routerModel: 'claude-haiku', messages: [{ role: 'user', text: 'x' }, { role: 'assistant', blocks }] });
+  t.eq('נשמרה', (await j('PUT', '/api/conversations/blk1', c)).status, 200);
+  const back = (await j('GET', '/api/conversations/blk1')).data.conversation;
+  const [god, rt] = back.messages[1].blocks;
+  t.eq('יומן GOD נשמר', [god.type, god.items.length, god.items[0].input.command], ['god', 1, 'ls']);
+  t.eq('כרטיס Router נשמר עם מצב הכתיבה, בלי אפשרויות העריכה', [rt.type, rt.tasks[0].applied, rt.tasks[0].changed, 'choices' in rt], ['router', 'applied', ['b.txt'], false]);
+  t.eq('המתכנן של השיחה נשמר', back.routerModel, 'claude-haiku');
+}
+
 // ---------------------------------------------------------------------------
 t.section('כתיבה חלקית (fromIndex) — מה שרץ בזמן תור חי');
 {
@@ -249,7 +265,7 @@ t.section('יומן הריצה');
 {
   const r = await j('POST', '/api/client-log', { rows: [{ at: '10:00:00.123', tag: 'sim.hello', data: { a: 1 } }] });
   t.eq('נכתב', r.status, 200);
-  const text = await (await fetch(BASE + '/api/logs?grep=' + encodeURIComponent('sim\\.hello'))).text();
+  const text = await (await fetch(BASE + '/api/logs?grep=' + encodeURIComponent('sim.hello'))).text();
   t.ok('חוזר בסינון', /sim\.hello/.test(text), text.slice(0, 300));
   t.ok('עם השעה שהמכשיר דיווח', /10:00:00\.123/.test(text), text.slice(0, 300));
   const other = await (await fetch(BASE + '/api/logs?grep=' + encodeURIComponent('אין-כזה-תג'))).text();

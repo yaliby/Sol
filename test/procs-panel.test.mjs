@@ -1,5 +1,5 @@
 /**
- * לוח תהליכי הסשן: סשן נוסף במקביל, ותצוגת תהליכי הילד.
+ * חלון «מה רץ עכשיו»: סשנים פעילים, ותהליכי הרקע של כל אחת עם ניהול.
  *   node test/procs-panel.test.mjs
  */
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ if (!findBrowser()) {
   process.exit(0);
 }
 
-const t = runner('לוח תהליכי הסשן');
+const t = runner('חלון מה רץ עכשיו');
 const CONV = {
   id: 'proc-seed', title: 'גיטרה', cwd: '/tmp/Sol', draft: '',
   cost: 0, createdAt: Date.now() - 5000, updatedAt: Date.now(), rev: 1,
@@ -34,17 +34,15 @@ try {
 
   t.section('פתיחה');
   await page.click('#openProcs');
-  await page.waitFor(`!$('modal').classList.contains('hidden') && $('modalBody').textContent.includes('סשן נוסף')`);
+  await page.waitFor(`!$('modal').classList.contains('hidden') && $('modalBody').textContent.includes('שום דבר לא רץ')`);
   const opened = await page.eval(`(() => {
     const body = $('modalBody').textContent;
     return {
       title: $('modalTitle').textContent,
-      hasBtn: !!document.querySelector('#modal .rm-btn.primary'),
-      empty: body.includes('אין סשן חי') || body.includes('כשסשן ירוץ'),
+      empty: body.includes('שום דבר לא רץ'),
     };
   })()`);
-  t.eq('כותרת', opened.title, 'תהליכי הסשן');
-  t.ok('כפתור סשן נוסף', opened.hasBtn);
+  t.eq('כותרת', opened.title, 'מה רץ עכשיו');
   t.ok('מצב ריק מוסבר', opened.empty, opened);
 
   t.section('עץ תהליכים');
@@ -65,37 +63,41 @@ try {
       text,
       blender: text.includes('Blender'),
       playwright: text.includes('Playwright'),
-      servers: text.includes('שרתים שהסשן הקים'),
-      cmd: text.includes('פקודות') && text.includes('npm test'),
-      via: text.includes('@playwright/mcp'),
-      parallel: text.includes('2 סשנים חיים'),
+      cmd: text.includes('npm test'),
+      stop: document.querySelectorAll('#modalBody .dock-btn.stop').length,
+      go: [...document.querySelectorAll('#modalBody .rm-btn')].some((b) => b.textContent === 'עבור לשיחה'),
+      parallel: text.includes('2 סשנים פעילים'),
       chip: chip.textContent.replace(/\\s+/g, ' ').trim(),
       chipHidden: chip.classList.contains('hidden'),
     };
   })()`);
   t.ok('Blender', shown.blender, shown.text);
   t.ok('Playwright', shown.playwright);
-  t.ok('קבוצת שרתים', shown.servers);
   t.ok('פקודה', shown.cmd);
-  t.ok('דרך החבילה', shown.via);
+  t.eq('כפתור עצירה לכל תהליך', shown.stop, 3);
+  t.ok('אין קישור לשיחה שאינה קיימת', !shown.go);
   t.ok('שני סשנים', shown.parallel);
   t.ok('הצ׳יפ מציג תהליכים וסשן נוסף', !shown.chipHidden && shown.chip.includes('תהליכ') && shown.chip.includes('עוד סשן'), shown.chip);
 
+  const stable = await page.eval(`(() => {
+    const row = document.querySelector('#modalBody .dock-row[data-pid="20"]');
+    const btn = row.querySelector('.dock-btn.stop');
+    btn.id = 'stop-sentinel';
+    const wrap = document.querySelector('#modalBody .remote-wrap');
+    const prev = wrap._sig;
+    procSnap.sessions[0].children.find((c) => c.pid === 20).ageMs = 130000;
+    if (prev !== procPanelSig()) renderProcs(wrap);
+    else patchProcAges(wrap);
+    const now = document.querySelector('#modalBody .dock-row[data-pid="20"]');
+    return {
+      same: document.getElementById('stop-sentinel') === btn,
+      age: !!(now && now.innerText.includes('2 דק')),
+    };
+  })()`);
+  t.ok('גיל התהליך לא מוחק את כפתור העצירה', stable.same && stable.age, stable);
+
   const shot = await page.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync('/tmp/procs-panel.png', Buffer.from(shot.data, 'base64'));
-
-  t.section('סשן נוסף לא מוחק את הקיים');
-  await page.click('#modal .rm-btn.primary');
-  await page.waitFor(`$('modal').classList.contains('hidden')`);
-  const after = await page.eval(`(() => ({
-    n: store.convs.length,
-    active: activeId,
-    seed: store.convs.some((c) => c.id === 'proc-seed'),
-    empty: (activeConv().messages || []).length === 0,
-  }))()`);
-  t.eq('שתי שיחות', after.n, 2);
-  t.ok('השיחה הקודמת נשארת', after.seed);
-  t.ok('החדשה היא הפעילה וריקה', after.active !== 'proc-seed' && after.empty, after);
 
   t.section('טלפון');
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });

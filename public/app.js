@@ -360,6 +360,11 @@ const BRANDS = {
     // קובייה איזומטרית
     body: '<path d="M12 2.6 21 7.8v8.4L12 21.4 3 16.2V7.8z"/><path d="M12 12 21 7.8M12 12v9.4M12 12 3 7.8"/>',
   },
+  antigravity: {
+    label: 'Antigravity', fg: '#b8337f', fgDark: '#ee86bf', sw: 1.8,
+    // קשת בצורת A עם קשת קטנה בתוכה — «אנטי-כבידה»: הצורה נשענת על עצמה
+    body: '<path d="M3.8 20.4 12 3.8l8.2 16.6"/><path d="M8.4 20.4c1.1-2.4 2.3-3.5 3.6-3.5s2.5 1.1 3.6 3.5"/>',
+  },
   auto: {
     label: 'ניתוב אוטומטי', fg: '#8256d0', fgDark: '#b596ea', sw: 1.7,
     body: '<path d="M2.8 7.8h3.9c1.7 0 2.6.8 3.6 2.3l2.2 3.4c1 1.5 1.9 2.3 3.6 2.3h3.1"/>'
@@ -403,6 +408,8 @@ const GROUP_BRAND = {
   'Claude · דרך שערים': 'anthropic',
   'Gemini · Google': 'gemini',
   'GPT · OpenAI': 'openai',
+  'ChatGPT · סוכן Codex': 'openai',
+  'Antigravity · סוכן CLI': 'gemini',
   'Grok · xAI': 'xai',
   'GLM · Z.ai': 'zai',
   'Kimi · Moonshot': 'moonshot',
@@ -461,7 +468,8 @@ function brandOf(id) {
   const m = modelEntry(sid);
   const group = (m && m.group) || '';
   const viaCursor = isCursorModel(sid) || group.startsWith('Cursor');
-  if (!viaCursor && GROUP_BRAND[group]) {
+  const viaAgy = isAgyModel(sid) || group.startsWith('Antigravity');
+  if (!viaCursor && !viaAgy && GROUP_BRAND[group]) {
     return { key: GROUP_BRAND[group], brand: BRANDS[GROUP_BRAND[group]], via: null };
   }
   const hay = leafId(sid) + ' ' + ((m && (m.short || m.name)) || '');
@@ -469,7 +477,9 @@ function brandOf(id) {
   for (const [k, re] of BRAND_RULES) if (re.test(hay)) { key = k; break; }
   if (!key) key = viaCursor ? 'cursor' : (GROUP_BRAND[group] || 'fallback');
   // תג Cursor מיותר כשהסימן עצמו כבר Cursor (Composer, וגם 'Auto' שלו)
-  return { key, brand: BRANDS[key] || BRANDS.fallback, via: viaCursor && key !== 'cursor' ? BRANDS.cursor : null };
+  // Antigravity מריץ Gemini, Claude ו-GPT: המשפחה היא הסימן, והסוכן — התג הפינתי
+  const via = viaCursor && key !== 'cursor' ? BRANDS.cursor : viaAgy ? BRANDS.antigravity : null;
+  return { key, brand: BRANDS[key] || BRANDS.fallback, via };
 }
 
 /** השם שמוצג לצד הסימן — קצר ככל שהקטלוג מרשה, ובלי קידומת השער. */
@@ -546,7 +556,8 @@ function brandTitle(id) {
 
 // ---------- Markdown ----------
 marked.setOptions({ gfm: true, breaks: true });
-const renderMd = (t) => DOMPurify.sanitize(marked.parse(t || ''), { ADD_ATTR: ['target'] });
+// ‎stripSolFile‎: התג שבו המודל מוסר קובץ (ראו renderFileCard) לא מוצג כטקסט
+const renderMd = (t) => DOMPurify.sanitize(marked.parse(stripSolFile(t || '')), { ADD_ATTR: ['target'] });
 /** מייצב Markdown חלקי באמצע סטרימינג — סוגר fences פתוחים ו-backticks בודדים */
 function stabilizeMd(t) {
   if (!t) return '';
@@ -570,6 +581,14 @@ const renderMdLive = (t) => renderMd(stabilizeMd(t));
 const BASE_TITLE = 'Sol · ממשק עברית';
 const LS = 'rtlclaude.v2';   // מפתח ישן — נשאר רק לצורך הגירה חד-פעמית
 const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
+// צירוף קבצים שאינם תמונות — ראו addFileAttachment
+const MAX_FILE_BYTES = 20 * 1024 * 1024;        // base64 בתוך JSON של 30MB
+const MAX_INLINE_FILE_BYTES = 200 * 1024;       // MAX_BLOCK_TEXT בשרת הוא 200K תווים
+const FILE_MARK = '📎 קובץ מצורף: ';
+const ICON_FILE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5"/><path d="M8.5 13h7M8.5 16.5h5"/></svg>';
+const BINARY_MIME_RE = /^(audio|video|font)\/|^application\/(pdf|zip|gzip|x-gzip|x-7z|x-rar|vnd\.rar|x-tar|x-bzip|x-xz|java-archive|vnd\.|msword|x-msdownload|x-executable|x-sharedlib|wasm)/i;
+const IMAGE_NAME_RE = /\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|avif|tiff?)$/i;
+const INLINE_FILE_RE = new RegExp(FILE_MARK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^\\n]+)\\n(`{3,})[^\\n`]*\\n([\\s\\S]*?)\\n\\2(?=\\n|$)', 'g');
 let store = { convs: [], activeId: null, settings: {}, history: [] };
 let activeId = null;
 /** איזו שיחה פתוחה *במכשיר הזה*. לא בקובץ ההגדרות המשותף — שם הרשומה האחרונה
@@ -620,6 +639,17 @@ let lastBoot = (() => { try { return localStorage.getItem('rtl.boot') || ''; } c
 /** מצב הריצה האחרון שהשרת דיווח (sync / busy) */
 let remoteRunning = false;
 let syncGen = 0;
+/** שיחות שכבר הושלמו מקובץ הסשן בטעינה הזו — לא קוראים את הקובץ בכל חזרה למסך */
+const tailMerged = new Set();
+function scheduleTailMerge(id) {
+  if (!id || isAnonId(id) || tailMerged.has(id)) return;
+  tailMerged.add(id);
+  setTimeout(() => {
+    const c = convById(id);
+    if (!c || !c.loaded || (live && live.convId === id)) { tailMerged.delete(id); return; }
+    reconcileFromSession(id);
+  }, 0);
+}
 
 /* ==========================================================================
    חזרה אחרי ניתוק — מה בדיוק קרה בזמן שלא היינו כאן
@@ -643,11 +673,11 @@ function reconnectOutcome(o) {
  * של התור המושלם ואת מה שאחריה (אולי חצי תשובה שנשמרה באמצע), כדי שההשלמה
  * תבנה אותו פעם אחת בלבד. מחזיר את האורך החדש.
  */
-function trimReplayedTail(messages, text) {
+function trimReplayedTail(messages, text, nonce) {
   if (!Array.isArray(messages) || typeof text !== 'string') return messages ? messages.length : 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m && m.role === 'user' && (m.text || '') === text) { messages.length = i; return i; }
+    if (m && m.role === 'user' && (nonce && m.nonce ? nonce === m.nonce : (m.text || '') === text)) { messages.length = i; return i; }
   }
   return messages.length;
 }
@@ -790,6 +820,8 @@ function serializeConv(c, fromIndex) {
     id: c.id, title: c.title, titleSource: c.titleSource || undefined,
     sessionId: c.sessionId, sessionAgent: c.sessionAgent || '', cwd: c.cwd || '', draft: c.draft || '',
     model: c.model || '', effort: typeof c.effort === 'string' ? c.effort : '', permissionMode: c.permissionMode || '',
+    ...(Array.isArray(c.mcp) ? { mcp: c.mcp } : {}),
+    ...(c.routerModel ? { routerModel: c.routerModel } : {}),
     cost: c.cost || 0, ctx: c.ctx || null, createdAt: c.createdAt, updatedAt: c.updatedAt || c.createdAt,
     messages: from ? msgs.slice(from) : msgs,
     ...(from ? { fromIndex: from } : {}),
@@ -939,17 +971,21 @@ function ensureLoaded(id) {
           c.cwd = full.cwd || '';
           c.rev = full.rev || 0;
           if (full.sessionId) c.sessionId = full.sessionId;
+          if (full.sessionAgent) c.sessionAgent = full.sessionAgent;
           if (typeof full.model === 'string') c.model = full.model;
           if (typeof full.effort === 'string') c.effort = full.effort;
           if (typeof full.permissionMode === 'string') c.permissionMode = full.permissionMode;
+          if (Array.isArray(full.mcp)) c.mcp = full.mcp;
         }
       } else if (r.status === 404) {
-        c.messages = []; c.rev = 0;   // עדיין לא נכתבה לדיסק (שיחה חדשה וריקה)
+        // עדיין לא נכתבה לדיסק (שיחה חדשה וריקה). אם כבר יש תמליל בזיכרון,
+        // כישלון טעינה לא מוחק אותו — אחרת reset היה מציג שיחה סגורה וריקה.
+        if (!(c.messages || []).length) { c.messages = []; c.rev = 0; }
       } else {
         throw new Error('load ' + r.status);
       }
     } catch (e) {
-      c.messages = [];
+      if (!(c.messages || []).length) c.messages = [];
       toast('טעינת השיחה נכשלה — ' + (e.message || e), true);
     }
     c.loaded = true;
@@ -1008,6 +1044,7 @@ async function reconcileFromDisk(id) {
   c.cwd = full.cwd || '';
   c.rev = full.rev || 0;
   if (full.sessionId) c.sessionId = full.sessionId;
+  if (full.sessionAgent) c.sessionAgent = full.sessionAgent;
   dirtyConvs.delete(id);
   if (activeId === id) {
     renderConversation();
@@ -1015,6 +1052,109 @@ async function reconcileFromDisk(id) {
   }
   renderConvList();
   return delta;
+}
+
+/**
+ * מתכנן השלמה של תמליל Sol מול תורות קובץ הסשן של Claude.
+ * מחזיר עותק חדש. gained=0 כשאין מה לשנות.
+ *
+ * שני פערים:
+ *   • תור שהפרומפט שלו כן בתמליל, אבל התשובה קצרה מזו שבקובץ הסשן.
+ *   • תור שהשרת פתח בלי מסך מחובר (המשך אחרי מכסה). הפרומפט והסיכום לא נכתבו
+ *     לדיסק, והטלפון מציג את השיחה כסגורה באמצע העבודה. התור מצטרף לסוף
+ *     אם הוא לא חופף תשובה שכבר שמורה.
+ * כרטיסי הרשאה / GOD / ראוטר נולדים רק כאן ולא בקובץ הסשן, ולכן נשמרים.
+ */
+function planSessionTail(messages, turns) {
+  const chars = (bs) => (bs || []).reduce((n, b) => n + (b && b.type === 'text' ? String(b.text || '').length : 0), 0);
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const textOf = (bs) => norm((bs || []).filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n'));
+  const keepLocal = (bs, type) => (bs || []).filter((b) => b && b.type === type);
+  const out = (messages || []).map((m) => (m && m.blocks ? { ...m, blocks: m.blocks.slice() } : { ...m }));
+  const log = [];
+  const placed = new Set();
+  let gained = 0;
+  let changed = false;
+
+  const apply = (reply, turn, how) => {
+    const mine = reply.blocks || [];
+    const diff = chars(turn.blocks) - chars(mine);
+    log.push({
+      kind: (diff <= 0 && turn.blocks.length <= mine.length) ? 'same' : how,
+      key: norm(turn.prompt).slice(0, 40),
+      diff, chars: [chars(mine), chars(turn.blocks)], blocks: [mine.length, turn.blocks.length],
+    });
+    if (diff <= 0 && turn.blocks.length <= mine.length) return false;
+    reply.blocks = [
+      ...keepLocal(mine, 'router'),
+      ...turn.blocks,
+      ...keepLocal(mine, 'god'),
+      ...keepLocal(mine, 'ask'),
+    ];
+    gained += Math.max(diff, 0);
+    changed = true;
+    return true;
+  };
+
+  const list = Array.isArray(turns) ? turns : [];
+  list.forEach((turn, ti) => {
+    const key = norm(turn.prompt).slice(0, 60);
+    if (!key || !Array.isArray(turn.blocks) || !turn.blocks.length) return;
+    let ui = -1;
+    for (let i = out.length - 1; i >= 0; i--) {
+      const m = out[i];
+      if (m && m.role === 'user' && norm(m.text).slice(0, 60) === key) { ui = i; break; }
+    }
+    const reply = ui >= 0 ? out[ui + 1] : null;
+    if (!reply || reply.role !== 'assistant') {
+      log.push({ kind: 'nomatch', key: key.slice(0, 40), ui, next: reply ? reply.role : null });
+      return;
+    }
+    placed.add(ti);
+    apply(reply, turn, 'fix');
+  });
+
+  // תור מאוחר יותר שאין לו חפיפה עם מה שנשמר — הסיכום שאחרי חידוש מכסה,
+  // שהפרומפט שלו לא נכתב לדיסק כי אף מסך לא היה מחובר. תור שחופף תשובה
+  // קיימת לא משוכפל. בלי תור שכבר זוהה באותה שיחה לא מצרפים כלום.
+  // חפיפה = אותו תור שכבר נשמר, לא ציטוט קצר בתוך סיכום ארוך בהרבה.
+  const overlaps = (turn) => {
+    const sessText = textOf(turn.blocks);
+    const sessChars = chars(turn.blocks);
+    if (sessText.length < 20) return true;
+    return out.some((m) => {
+      if (!m || m.role !== 'assistant') return false;
+      const hit = (m.blocks || []).some((b) => {
+        if (!b || b.type !== 'text') return false;
+        const bit = norm(b.text);
+        return bit.length >= 12 && sessText.includes(bit.slice(0, Math.min(48, bit.length)));
+      });
+      if (!hit) return false;
+      const mine = chars(m.blocks);
+      return sessChars <= mine * 2 + 200;
+    });
+  };
+  let lastPlaced = -1;
+  placed.forEach((i) => { if (i > lastPlaced) lastPlaced = i; });
+  if (lastPlaced >= 0) {
+    for (let ti = lastPlaced + 1; ti < list.length; ti++) {
+      if (placed.has(ti)) continue;
+      const turn = list[ti];
+      const key = norm(turn && turn.prompt).slice(0, 60);
+      if (!key || !turn.blocks || !turn.blocks.length) continue;
+      if (out.some((m) => m && m.role === 'user' && norm(m.text).slice(0, 60) === key)) { placed.add(ti); continue; }
+      if (overlaps(turn)) { placed.add(ti); continue; }
+      const ni = log.findIndex((x) => x.kind === 'nomatch' && x.key === key.slice(0, 40));
+      if (ni >= 0) log.splice(ni, 1);
+      out.push({ role: 'user', text: String(turn.prompt || '') });
+      out.push({ role: 'assistant', blocks: turn.blocks.slice() });
+      gained += chars(turn.blocks);
+      changed = true;
+      placed.add(ti);
+      log.push({ kind: 'append', key: key.slice(0, 40), diff: chars(turn.blocks), chars: [0, chars(turn.blocks)], blocks: [0, turn.blocks.length] });
+    }
+  }
+  return { messages: out, gained, changed, log };
 }
 
 /**
@@ -1028,14 +1168,16 @@ async function reconcileFromDisk(id) {
 async function reconcileFromSession(id) {
   const c = convById(id);
   if (isAnonId(id)) return null;   // ה-CLI לא כתב קובץ סשן, ואין ממה להשלים
-  if (!c || !c.loaded || !c.sessionId || live) {
-    dlog('sess.skip', { id, has: !!c, loaded: !!(c && c.loaded), sessionId: !!(c && c.sessionId), live: !!live });
+  // ‎live‎ חוסם רק את השיחה שהתור שלה נכתב עכשיו. שיחה סגורה אחרת מותר להשלים
+  // גם בזמן שתור רץ במקום אחר — אחרת הטלפון נשאר על הקידומת עד סוף התור ההוא.
+  if (!c || !c.loaded || !c.sessionId || (live && live.convId === id)) {
+    dlog('sess.skip', { id, has: !!c, loaded: !!(c && c.loaded), sessionId: !!(c && c.sessionId), live: !!(live && live.convId === id) });
     return null;
   }
 
   // ההשלמה מהדיסק קוראת את קובץ הסשן של Claude. לשיחת Cursor אין קובץ כזה,
   // והבקשה הייתה חוזרת ריקה בכל פעם מחדש.
-  if ((c.sessionAgent || 'claude') === 'cursor') { dlog('sess.skip_cursor', { id }); return null; }
+  if (['cursor', 'codex', 'antigravity'].includes(c.sessionAgent)) { dlog('sess.skip_agent', { id, agent: c.sessionAgent }); return null; }
   const r = await fetch('/api/session-tail?sessionId=' + encodeURIComponent(c.sessionId)
     + '&cwd=' + encodeURIComponent(c.cwd || ''), { cache: 'no-store' });
   if (!r.ok) { dlog('sess.fail', { id, status: r.status, sessionId: c.sessionId }); return null; }
@@ -1047,48 +1189,18 @@ async function reconcileFromSession(id) {
   }
   dlog('sess.tail', { id, turns: d.turns.length, msgs: c.messages.length });
 
-  const chars = (bs) => bs.reduce((n, b) => n + (b && b.type === 'text' ? (b.text || '').length : 0), 0);
-  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  let gained = 0, touched = 0;
-
-  for (const turn of d.turns) {
-    const key = norm(turn.prompt).slice(0, 60);
-    if (!key || !Array.isArray(turn.blocks) || !turn.blocks.length) continue;
-
-    // מוצאים את התור על המסך לפי הפרומפט שפתח אותו. התאמה לפי טקסט ולא לפי
-    // מיקום, כי מספר ההודעות בשני הצדדים לא בהכרח זהה — בדיוק זו התקלה.
-    let ui = -1;
-    for (let i = c.messages.length - 1; i >= 0; i--) {
-      const m = c.messages[i];
-      if (m && m.role === 'user' && norm(m.text).slice(0, 60) === key) { ui = i; break; }
-    }
-    const reply = ui >= 0 ? c.messages[ui + 1] : null;
-    if (!reply || reply.role !== 'assistant') {
-      // אין למי להשוות: הפרומפט לא נמצא על המסך, או שאחריו אין תשובה
-      dlog('sess.nomatch', { key: clamp(key, 40), ui, next: reply ? reply.role : null });
-      continue;
-    }
-
-    // מתקנים רק כשבקובץ הסשן יש יותר. הכיוון ההפוך אינו פער אלא הבדל לגיטימי:
-    // כרטיסי הרשאה, למשל, נולדים כאן ולא נכתבים לקובץ הסשן בכלל.
-    const mine = reply.blocks || [];
-    const diff = chars(turn.blocks) - chars(mine);
-    // שתי השורות האלה הן התשובה לשאלה "למה הקרוס־צ'ק לא השלים את התשובה הקטועה":
-    // אם diff<=0, קובץ הסשן מכיל בדיוק את מה שכבר על המסך — אין מה להשלים.
-    dlog(diff <= 0 && turn.blocks.length <= mine.length ? 'sess.same' : 'sess.fix', {
-      key: clamp(key, 40), diff, chars: [chars(mine), chars(turn.blocks)], blocks: [mine.length, turn.blocks.length],
-    });
-    if (diff <= 0 && turn.blocks.length <= mine.length) continue;
-
-    // כרטיסי הרשאה שנענו כאן קיימים רק בעותק שלנו — נשמרים בסוף, כדי שהתיעוד
-    // של מה שאישרת לא ייעלם יחד עם התיקון.
-    const asks = mine.filter((b) => b && b.type === 'ask');
-    reply.blocks = asks.length ? [...turn.blocks, ...asks] : turn.blocks;
-    gained += Math.max(diff, 0);
-    touched++;
+  const plan = planSessionTail(c.messages, d.turns);
+  for (const row of plan.log) {
+    const tag = row.kind === 'same' ? 'sess.same'
+      : row.kind === 'nomatch' ? 'sess.nomatch'
+      : row.kind === 'absorb' ? 'sess.absorb'
+      : row.kind === 'append' ? 'sess.append'
+      : 'sess.fix';
+    dlog(tag, { key: clamp(row.key || '', 40), diff: row.diff, chars: row.chars, blocks: row.blocks, ui: row.ui, next: row.next });
   }
-
-  if (!touched) return null;
+  if (!plan.changed) return null;
+  c.messages = plan.messages;
+  const gained = plan.gained;
   // התיקון נוגע בהודעה *שאינה* האחרונה, ולכן שמירה חלקית הייתה משאירה את
   // הגרסה הקטועה בדיסק. ראו deltaFrom.
   c._forceFull = true;
@@ -1156,7 +1268,7 @@ let anonAvailable = null;
  */
 function newAnonConv() {
   const c = {
-    id: ANON_PREFIX + uid(), anon: true, tools: false,
+    id: ANON_PREFIX + uid(), anon: true,
     title: 'צ׳אט אנונימי', sessionId: null, messages: [], cost: 0, ctx: null,
     cwd: (store.settings.cwd || ''), draft: '', createdAt: Date.now(), updatedAt: Date.now(),
     loaded: true, rev: 0,
@@ -1172,8 +1284,8 @@ function startAnonChat() {
   // ההבטחה של צ'אט אנונימי היא ששום דבר לא נכתב לדיסק. ל-cursor-agent אין
   // דגל שמכבה את שמירת השיחה — הוא כותב ל-~/.cursor/chats תמיד. לכן הכפתור
   // נחסם כאן במקום להיכשל אחרי שההבטחה כבר הוצגה על המסך.
-  if (activeAgent() === 'cursor') {
-    toast('צ׳אט אנונימי אינו אפשרי עם מודלי Cursor — ה-CLI שלו שומר כל שיחה לדיסק. בחר מודל Claude.', true);
+  if (activeAgent() !== 'claude') {
+    toast('צ׳אט אנונימי זמין רק עם מודלים שרצים דרך Claude — ל-Cursor, Codex ו-Antigravity אין מצב נקי', true);
     return;
   }
   if (anonAvailable === false) {
@@ -1263,8 +1375,13 @@ function endAnon(opts) {
 
 /** אישור לפני איבוד. שיחה ריקה אין מה לאשר עליה — אין מה לאבד. */
 function anonLeaveOk(c) {
+  // true סינכרוני כשאין מה לאבד (שומר את התזמון הישן), אחרת Promise<boolean>
   return !c.messages.length
-    || confirm('לצאת ולמחוק את הצ׳אט האנונימי?\nהשיחה לא נשמרה בשום מקום — היא תיעלם, ואין דרך לחזור אליה.');
+    || confirmDialog({
+      title: 'לצאת ולמחוק את הצ׳אט האנונימי?',
+      body: 'השיחה לא נשמרה בשום מקום — היא תיעלם, ואין דרך לחזור אליה.',
+      confirmLabel: 'צא ומחק', danger: true,
+    });
 }
 
 /**
@@ -1276,10 +1393,15 @@ function anonLeaveOk(c) {
 function leaveAnon(nextId) {
   const c = anonConv();
   if (!c || activeId !== c.id || nextId === c.id) return true;
-  if (!anonLeaveOk(c)) return false;
-  endAnon({ silent: true, keepActive: true });
-  toast('הצ׳אט האנונימי נמחק — לא נשאר ממנו זכר');
-  return true;
+  const ok = anonLeaveOk(c);
+  const finish = () => {
+    endAnon({ silent: true, keepActive: true });
+    toast('הצ׳אט האנונימי נמחק — לא נשאר ממנו זכר');
+    return true;
+  };
+  // true/false סינכרוני כשלא נשאלה שאלה; אחרת Promise<boolean>. הקוראים בודקים
+  // ‎=== true‎ ומחכים (await) רק כשצריך — כך המסלול ללא-שאלה נשאר סינכרוני.
+  return ok === true ? finish() : ok.then((v) => (v ? finish() : false));
 }
 
 /** מסנכרן את מראה הממשק למצב הנוכחי: פס אזהרה, סימון גלובלי, מתג הכלים. */
@@ -1289,20 +1411,6 @@ function applyAnonMode() {
   document.body.classList.toggle('anon-mode', on);
   const bar = $('anonBar');
   if (bar) bar.classList.toggle('hidden', !on);
-  const tools = $('anonTools');
-  if (tools && c) {
-    tools.classList.toggle('on', !!c.tools);
-    tools.setAttribute('aria-pressed', c.tools ? 'true' : 'false');
-    // הכפתון מחזיק שתי תוויות ו-CSS בוחר איזו מהן נראית; כתיבה ל-textContent
-    // כאן הייתה מוחקת את שתיהן ומחזירה את הכיתוב הארוך למסך הצר.
-    const tl = tools.querySelector('.t-long'), ts = tools.querySelector('.t-short');
-    if (tl) tl.textContent = c.tools ? 'כלים: פעילים' : 'כלים: כבויים';
-    if (ts) ts.textContent = c.tools ? 'כלים ✓' : 'כלים ✕';
-    tools.title = c.tools
-      ? 'הכלים פעילים — פעולות על קבצים ובטרמינל משאירות עקבות משל עצמן, מחוץ לשיחה'
-      : 'הכלים כבויים — שיחה בלבד, בלי קריאה/כתיבה של קבצים ובלי טרמינל';
-    tools.setAttribute('aria-label', tools.title);
-  }
   // חיווי השמירה לא שייך כאן: אין מה לשמור, ו"נשמר" היה שקר על המסך
   if (on) setSaveState('idle');
 }
@@ -1344,6 +1452,7 @@ function connect() {
   ws = sock;
   sock.onopen = () => {
     if (ws !== sock) return;
+    window.solMcpBrowser?.connect(sock);
     dlog('ws.open', { activeId, busy }); setStatus(busy ? 'busy' : 'on', 'מחובר'); syncOrbitState(); subscribeActive(true);
   };
   // ניתוק כבר לא מבטל את התור: התהליך רץ בשרת וממשיך גם כשהחלון סגור.
@@ -1359,7 +1468,10 @@ function connect() {
   sock.onerror = () => { if (ws !== sock) return; dlog('ws.error', { state: sock.readyState }); setStatus('', 'שגיאת חיבור'); };
   sock.onmessage = (e) => {
     if (ws !== sock) return;
-    let m; try { m = JSON.parse(e.data); } catch { return; } handleServer(m);
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (window.solMcpBrowser?.handle(sock, m)) return;
+    if (m.kind === 'sol_mcp_approval') { showSolMcpApproval(m); return; }
+    handleServer(m);
   };
 }
 function setStatus(cls, title) {
@@ -1370,6 +1482,8 @@ function setStatus(cls, title) {
   // onclose — רק הנקודה האפירה סימנה ניתוק, וזה נסתר בטלפון רחב יחסית.
   const pill = $('statusPill');
   if (!pill) return;
+  // המצב נחשף גם כ-data-state: זה מה ש-CSS צובע לפיו (אדום כשאין חיבור).
+  pill.dataset.state = cls === 'busy' ? 'busy' : cls === 'on' ? 'on' : 'off';
   if (cls === 'busy') pill.textContent = 'מעבד…';
   else if (cls === 'on') pill.textContent = 'מוכן';
   else pill.textContent = title || 'מנותק';
@@ -1562,7 +1676,7 @@ async function crossCheck(reason) {
       resync(subSeq < (st.oldestSeq || 0) - 1);
       fixed.push('התור כבר הסתיים בשרת');
       setTimeout(() => {
-        if (busy && staleFor() > 2500) {
+        if (busy && convId === subId && subSeq === st.seq && staleFor() > 2500) {
           if (awaitingServer) closeTurnAfterServerBack();
           else abandonTurn();
           toast('התור הסתיים בשרת — המסך שוחרר');
@@ -1666,8 +1780,12 @@ function handleServer(m) {
   if (m.convId && subId && m.convId !== subId) return;
   // קריאת השיחה מהדיסק היא אסינכרונית, ובינתיים ממשיכים להגיע פריימים חיים.
   // בלי התור הזה הם היו מצוירים ואז נמחקים ברינדור מחדש שמגיע אחריהם.
-  if (syncing && m.kind !== 'sync') { syncQueue.push(m); return; }
-  if (m.seq) {
+  // גם sync שני (reset ואז catchup מיידי באותו חיבור) ממתין: הוא היה רץ
+  // באמצע הטעינה, רואה שיחה שעוד לא נטענה, ומשאיר אותה על המסך כאילו נסגרה.
+  if (syncing) { syncQueue.push(m); return; }
+  // ה-seq של sync הוא סוף היומן בשרת. המנוי מתקדם כשפריימי היומן מגיעים.
+  if (m.seq && m.kind !== 'sync') {
+    if (m.seq <= subSeq) return;
     subSeq = m.seq;
     // נשמר על השיחה עצמה ולא רק במנוי, כדי שמעבר לשיחה אחרת וחזרה יֵדע
     // מהיכן להמשיך (ראו subscribeActive).
@@ -1698,6 +1816,7 @@ function handleServer(m) {
       if (anonConv() && anonConv().id === m.convId) { endAnon({ silent: true }); toast('הצ׳אט האנונימי נסגר ונמחק'); }
       break;
     case 'duet': onDuetFrame(m); break;
+    case 'router': onRouterFrame(m); break;
     case 'queue': onQueueUpdate(m.items); break;
     case 'schedules': onScheduleUpdate(m.items); break;
     case 'toast':
@@ -1735,7 +1854,8 @@ function handleServer(m) {
  */
 async function onSync(m) {
   dlog('sync', { convId: m.convId, mode: m.mode, seq: m.seq, was: subSeq, running: !!m.running, perms: (m.perms || []).length, queue: (m.queue || []).length });
-  subSeq = m.seq || 0;
+  const targetSeq = m.seq || 0;
+  const replaying = m.mode === 'reset' ? !!m.replay : targetSeq > subSeq;
   // מכשיר שנפתח באמצע ניסיון חוזר מקבל את הסיבה לשקט מיד, ולא רק אם במקרה
   // ייצא עוד api_error אחריו
   turnRetry = m.retry || null;
@@ -1752,6 +1872,7 @@ async function onSync(m) {
   }
   if (m.mode === 'reset') {
     syncing = true;
+    subSeq = 0;
     try {
       live = null;
       clearAllPerms();
@@ -1770,9 +1891,13 @@ async function onSync(m) {
       // תור שהשרת משלים מהיומן (רץ, או הסתיים בלי שנשמר): מורידים את זנבו
       // מהעותק שבדיסק ומאפשרים להודעת המשתמש שלו להתנגן שוב — פעם אחת.
       if (c && m.replay) {
-        if (typeof m.replayText === 'string') trimReplayedTail(c.messages, m.replayText);
+        if (typeof m.replayText === 'string') trimReplayedTail(c.messages, m.replayText, m.replayNonce);
         seenUserNonces.clear();
         streamOwnerId = m.convId;
+      }
+      if (m.convId === subId) {
+        if (!replaying) subSeq = targetSeq;
+        if (c && c.anon) c._seq = subSeq;
       }
       if (c && activeId === c.id) renderConversation();
     } finally {
@@ -1803,6 +1928,7 @@ async function onSync(m) {
     toast(revived === 1 ? 'Claude ממתין לתשובה בשיחה אחרת' : `Claude ממתין ל-${revived} תשובות בשיחה אחרת`);
   }
   // התור וההמתנה למכסה שייכים לשיחה ולא למכשיר — נטענים מהשרת בכל התחברות
+  if (m.recoveryError) toast(m.recoveryError, true);
   onQueueUpdate(m.queue || []);
   onScheduleUpdate(m.schedules || []);
   setLimitState(m.limit || null);
@@ -1819,27 +1945,30 @@ async function onSync(m) {
   remoteRunning = !!m.running;
   const gen = ++syncGen;
   const outcome = reconnectOutcome({ running: !!m.running, bootChanged, lost: m.mode === 'reset' && !!m.lost });
-  if (outcome !== 'settle' || bootChanged) dlog('reconnect.outcome', { convId: m.convId, outcome, mode: m.mode, replay: !!m.replay, busy });
+  if (outcome !== 'settle' || bootChanged) dlog('reconnect.outcome', { convId: m.convId, outcome, mode: m.mode, replay: replaying, busy });
   if (outcome === 'live') {
     hideAwaitServer();
     onRemoteBusy(true);
-  } else if (m.mode === 'reset' && m.replay) {
+  } else if (replaying) {
     // התור הסתיים בזמן שלא היינו כאן, והשרת מנגן אותו עכשיו מהיומן — כולל
     // ה-result שמוריד "עסוק". רק אם אחרי ההשלמה עדיין אין סוף, הוא באמת מת.
     hideAwaitServer();
     setTimeout(() => {
-      if (gen !== syncGen || remoteRunning || !busy || streamOwnerId !== subId) return;
+      if (gen !== syncGen || remoteRunning || !busy || streamOwnerId !== m.convId || subSeq < targetSeq) return;
       closeTurnAfterServerBack('turn_lost');
     }, 2500);
   } else if (busy && streamOwnerId === subId) {
     if (m.mode === 'reset' && outcome === 'restart') closeTurnAfterServerBack('server_restart');
     else if (m.mode === 'reset' && outcome === 'lost') closeTurnAfterServerBack('turn_lost');
-    // catchup: הפריימים שאחרי הסנכרון מסיימים את התור. settle: הדיסק כבר מחזיק
-    // את התור שהסתיים (מכשיר אחר כתב אותו) והוא מה שעל המסך עכשיו.
+    // אין השלמה שממתינה, והמסך יכול להישען על התמליל שכבר נטען.
     else { hideAwaitServer(); abandonTurn(); }
   } else {
     sealStrandedAwaiting(m.convId, outcome === 'restart' ? 'server_restart' : (outcome === 'lost' ? 'turn_lost' : null));
   }
+  // תור שכבר לא רץ ואין לו השלמה מהיומן: הדיסק עלול להחזיק רק קידומת
+  // (המסך נרדם באמצע). קובץ הסשן של Claude הוא העותק המלא — משלימים ממנו
+  // פעם אחת לכל שיחה, כדי שחיבור מחדש לא יציג אותה כסגורה באמצע משפט.
+  if (!m.running && !replaying && outcome !== 'live') scheduleTailMerge(m.convId);
 }
 
 /** מצב "עובד" נקבע בשרת, כך ששני המכשירים מראים את אותו דבר. */
@@ -1862,7 +1991,7 @@ function onRemoteUserMsg(m) {
   if (m.nonce) pendingSends.delete(m.nonce);
   streamOwnerId = m.convId || subId;
   live = null;
-  addUserMessage(m.text || '', local || m.atts || []);
+  addUserMessage(m.text || '', local || m.atts || [], m.nonce);
   persist();
 }
 
@@ -1902,7 +2031,7 @@ function renderPresence(m) {
   // סנכרון מלא, ואז "למה השיחה לא נשמרה מכאן" מגיע רק אחרי רענון.
   // לחיצה מעבירה את השליטה לכאן בלי לחכות לשליחת הודעה.
   if (!isPrimary) {
-    el2.textContent = '👁 קח שליטה';
+    setPresence(el2, 'view', 'קח שליטה', others);
     el2.dataset.n = others;
     el2.dataset.mode = 'view';
     el2.title = 'לחיצה מעבירה לכאן את השמירה לדיסק. מחוברים: ' + names;
@@ -1910,12 +2039,24 @@ function renderPresence(m) {
     el2.tabIndex = 0;
     return;
   }
-  el2.textContent = others === 1 ? '⛓ מכשיר נוסף' : `⛓ ${others} מכשירים`;
+  setPresence(el2, 'sync', others === 1 ? 'מכשיר נוסף' : `${others} מכשירים`, others);
   el2.dataset.n = others;   // במסך צר ה-CSS מציג רק "⛓N" / "👁N"
   el2.dataset.mode = 'sync';
   el2.title = 'מחוברים לשיחה הזו: ' + names;
   el2.removeAttribute('role');
   el2.removeAttribute('tabindex');
+}
+
+/** תגית נוכחות: אייקון SVG אחיד + טקסט; בצר רק האייקון והמספר (ראו .pr-txt/.pr-n). */
+const PRESENCE_ICON = {
+  view: '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.6"/></svg>',
+  sync: '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+};
+function setPresence(node, mode, text, n) {
+  node.innerHTML = PRESENCE_ICON[mode] + '<span class="pr-txt"></span><span class="pr-n"></span>';
+  node.querySelector('.pr-txt').textContent = text;
+  node.querySelector('.pr-n').textContent = String(n);
+  node.setAttribute('aria-label', text + (mode === 'sync' ? '' : ' · ' + n + ' מכשירים אחרים'));
 }
 
 /** מעביר את כתיבת הדיסק למכשיר הנוכחי (ממסך «תצוגה בלבד»). */
@@ -2058,6 +2199,7 @@ function onRemoteConvMeta(meta) {
   c.cost = meta.cost || c.cost;
   c.ctx = meta.ctx || c.ctx;
   if (c.sessionId !== meta.sessionId && meta.sessionId) c.sessionId = meta.sessionId;
+  if (meta.sessionAgent) c.sessionAgent = meta.sessionAgent;
   // הגוף עצמו מגיע מזרם האירועים; קוראים מחדש רק אם השיחה הזו לא פתוחה כאן
   if (c.loaded && c.id !== activeId) c.loaded = false;
   renderConvList();
@@ -2090,7 +2232,7 @@ function handleEvent(evt) {
     if (evt.subtype === 'init' && conv && evt.session_id) {
       conv.sessionId = evt.session_id;
       // מזהה סשן קריא רק לסוכן שיצר אותו, ולכן הוא נשמר יחד איתו (ראו resumeIdFor)
-      conv.sessionAgent = evt.agent === 'cursor' ? 'cursor' : 'claude';
+      conv.sessionAgent = ['cursor', 'codex', 'antigravity'].includes(evt.agent) ? evt.agent : 'claude';
       save();
     }
     if (evt.subtype === 'thinking_tokens') { turnTok.think = evt.estimated_tokens || 0; renderWorking(); }
@@ -2109,6 +2251,9 @@ function handleEvent(evt) {
   if (awaitingServer && (evt.type === 'stream_event' || evt.type === 'assistant')) hideAwaitServer();
 
   if (evt.type === 'stream_event') { handleStream(evt.event); return; }
+
+  // קובץ שהמודל מסר — השרת כבר העתיק אותו (ראו lib/outfiles.js)
+  if (evt.type === 'sol_file') { if (evt.file) addFileBlock(evt.file); return; }
 
   // הודעת עוזר מלאה — כשאין סטרימינג חלקי (גיבוי). תמונות נשלפות גם כשהתור
   // כבר חי: הן מגיעות בבלוק שלם, לא כדלתא, ולכן הסטרימינג לא צייר אותן.
@@ -2591,6 +2736,10 @@ function enhance(container) {
     wrap.appendChild(btn);
   });
   container.querySelectorAll('table').forEach(t => { if (!t.parentElement.classList.contains('table-wrap')) { const w = el('div', 'table-wrap'); t.parentNode.insertBefore(w, t); w.appendChild(t); } });
+  // dir=auto ולא רק unicode-bidi:plaintext ב-CSS: רק מאפיין dir אמיתי משנה את
+  // ה-direction המחושב של התיבה, וממנו נגזר צד הסמן של הרשימה וקו הציטוט.
+  // בלעדיו פריט שמתחיל באנגלית הציג את הטקסט משמאל ואת ".2" בקצה הימני.
+  container.querySelectorAll('li, blockquote, th, td').forEach(n => { if (!n.hasAttribute('dir')) n.setAttribute('dir', 'auto'); });
   container.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
   container.querySelectorAll('img').forEach(bindZoom);
 }
@@ -2821,6 +2970,14 @@ function renderSchedules() {
   });
 }
 function pad2(n) { return String(n).padStart(2, '0'); }
+/** אותם ספים כמו בשרת (‎MIN_LEAD_MS‎ / ‎MAX_LEAD_MS‎). בלי זה הטופס נסגר
+ *  ומכריז «תוזמן» לפני שהשרת מספיק לסרב, והטקסט שהוקלד נעלם. */
+function schedTimeError(at) {
+  if (!Number.isFinite(at) || at <= 0) return 'שעה לא תקינה';
+  if (at < Date.now() + 10 * 1000) return 'השעה כבר עברה — בחר שעה מאוחרת יותר';
+  if (at - Date.now() > 14 * 24 * 60 * 60 * 1000) return 'אפשר לתזמן עד 14 יום קדימה';
+  return '';
+}
 function defaultSchedWhen() {
   const d = new Date();
   d.setHours(d.getHours() + 1, 0, 0, 0);
@@ -2924,13 +3081,13 @@ function openSchedule(prefill) {
     if (!prompt) { toast('כתוב פרומפט לתזמון'); text.focus(); return; }
     if (!date.value || !time.value) { toast('בחרו תאריך ושעה'); return; }
     const at = new Date(date.value + 'T' + time.value).getTime();
-    if (!Number.isFinite(at)) { toast('שעה לא תקינה', true); return; }
+    const badAt = schedTimeError(at);
+    if (badAt) { toast(badAt, true); return; }
     const conv = activeConv() || newConv();
     const ok = sendQueueCmd('schedule_add', {
       text: prompt, at,
       cwd: $('cwd').value, model: model.value, effort: effort.value,
       permissionMode: perm.value, resumeSessionId: resumeIdFor(conv),
-      tools: !!conv.tools,
       ...(isLocalModel(model.value) ? { local: localExtrasPayload() } : {}),
     });
     if (!ok) { toast('אין חיבור לשרת', true); return; }
@@ -2945,7 +3102,7 @@ function openSchedule(prefill) {
 
 // ---------- פעולות על הודעה (העתקה / עריכה) ----------
 function assistantText(msg) {
-  return (msg && msg.blocks || []).filter(b => b.type === 'text').map(b => b.text).join('\n\n').trim();
+  return (msg && msg.blocks || []).filter(b => b.type === 'text').map(b => stripSolFile(b.text)).join('\n\n').trim();
 }
 function attachMsgActions(container, kind, getText, msg) {
   const bar = el('div', 'msg-actions');
@@ -2983,11 +3140,12 @@ async function rewindToMessage(msg, getText) {
   // נחתך כרגיל, אבל ההקשר של Cursor לא נחתך איתו — הוא ננטש, והשיחה ממשיכה
   // בסשן חדש. זה הפרש שהמשתמש חייב לדעת עליו מראש ולא לגלות אחרי.
   if ((conv.sessionAgent || 'claude') === 'cursor') {
-    const ok = confirm(
-      'ל-Cursor אין פיצול סשן לא-הרסני.\n\n'
-      + 'אפשר לחתוך את התמליל כאן ולהתחיל סשן Cursor חדש מהנקודה הזו — '
-      + 'אבל ההקשר הקודם של המודל לא יעבור איתו, והוא יתחיל מאפס.\n\n'
-      + 'להמשיך?');
+    const ok = await confirmDialog({
+      title: 'ל-Cursor אין פיצול סשן לא-הרסני',
+      body: 'אפשר לחתוך את התמליל כאן ולהתחיל סשן Cursor חדש מהנקודה הזו — '
+        + 'אבל ההקשר הקודם של המודל לא יעבור איתו, והוא יתחיל מאפס.\n\nלהמשיך?',
+      confirmLabel: 'חתוך והתחל מחדש', danger: true,
+    });
     if (!ok) return;
     let idx2 = msg ? conv.messages.indexOf(msg) : -1;
     if (idx2 < 0) { toast('לא נמצאה ההודעה', true); return; }
@@ -3004,10 +3162,13 @@ async function rewindToMessage(msg, getText) {
   let idx = msg ? conv.messages.indexOf(msg) : -1;
   if (idx < 0) { toast('לא נמצאה ההודעה', true); return; }
   const after = conv.messages.length - idx;
-  if (!confirm(
-    after > 1
-      ? `לחתוך את השיחה כאן?\n${after} הודעות (כולל זו) יימחקו מהתמליל, והסשן ימשיך מהנקודה הזו.`
-      : 'לחתוך את השיחה כאן?\nההודעה הזו תימחק מהתמליל, והסשן ימשיך מהנקודה שלפניה.')) return;
+  if (!(await confirmDialog({
+    title: 'לחתוך את השיחה כאן?',
+    body: after > 1
+      ? `${after} הודעות (כולל זו) יימחקו מהתמליל, והסשן ימשיך מהנקודה הזו.`
+      : 'ההודעה הזו תימחק מהתמליל, והסשן ימשיך מהנקודה שלפניה.',
+    confirmLabel: 'חתוך', danger: true,
+  }))) return;
   const ordinal = conv.messages.slice(0, idx).filter((m) => m.role === 'user').length;
   const text = (getText && getText()) || (msg && msg.text) || '';
   let res;
@@ -3035,18 +3196,18 @@ async function rewindToMessage(msg, getText) {
 }
 
 // ---------- הודעות משתמש / הערות ----------
-function addUserMessage(text, atts) {
+function addUserMessage(text, atts, nonce) {
   const conv = convById(streamOwnerId) || activeConv();
   if (!conv) return;
   if (!Array.isArray(conv.messages)) conv.messages = [];
-  const msg = { role: 'user', text };
+  const msg = { role: 'user', text, ...(nonce ? { nonce } : {}) };
   if (atts && atts.length) msg.atts = atts.map(attRecord);
   conv.messages.push(msg);
   if (activeId !== conv.id) { persist(); return; } // מדפדפים בשיחה אחרת — רק store
   hideWelcome();
   const row = el('div', 'row user'); const wrap = el('div', 'wrap'); const col = el('div', 'u-col');
   const b = el('div', 'bubble');
-  if (text) b.appendChild(document.createTextNode(text));
+  if (text) appendUserText(b, text, atts);
   if (atts && atts.length) b.appendChild(renderMsgAtts(atts));
   col.appendChild(b); attachMsgActions(col, 'user', () => msg.text || '', msg);
   wrap.appendChild(col); row.appendChild(wrap); $('log').appendChild(row);
@@ -3204,10 +3365,12 @@ function renderHaltCard(ref) {
   head.querySelector('b').textContent = ref.title || 'התור נעצר';
   card.appendChild(head);
 
-  const hint = HALT_HINT[ref.reason];
+  const hint = ref.login
+    ? `ההתחברות פגה או חסרה — ניסיון חוזר לא יעזור. במחשב שמריץ את Sol הרץ בטרמינל: ${ref.login} והתחבר, ואז «נסה שוב». תורים ותזמונים לא ישוגרו אוטומטית עד אז.`
+    : ref.reason === 'recovery_check' ? ref.detail : HALT_HINT[ref.reason];
   if (hint) card.appendChild(el('div', 'halt-hint', hint));
 
-  if (ref.detail) {
+  if (ref.detail && ref.reason !== 'recovery_check') {
     const d = el('details', 'halt-more');
     d.innerHTML = '<summary>מה ה-CLI אמר</summary>';
     const pre = el('pre', 'halt-detail'); pre.dir = 'ltr'; pre.textContent = ref.detail;
@@ -3220,7 +3383,7 @@ function renderHaltCard(ref) {
     .filter(Boolean).join(' · ');
   foot.appendChild(el('span', 'halt-meta', meta));
   const recoverable = /^(api_error|auth_expired|interrupted|cancelled|max_tokens|stalled)$/.test(ref.reason || '');
-  if (ref.reason === 'server_restart' || ref.reason === 'turn_lost') {
+  if (ref.reason === 'server_restart' || ref.reason === 'turn_lost' || ref.reason === 'recovery_check') {
     const cont = el('button', 'halt-btn', 'המשך');
     cont.type = 'button';
     cont.title = 'שולח בקשה להשלים את התשובה שנקטעה';
@@ -3242,7 +3405,13 @@ function renderHaltCard(ref) {
         }
       }
       if (!last && !lastAtts.length) last = (store.history && store.history[0]) || '';
-      if (last) { $('input').value = last; autoGrow(); }
+      if (last && last.indexOf(FILE_MARK) >= 0) {
+        const ex = extractInlineFiles(last, lastAtts);
+        last = ex.text;
+        for (const f of ex.files) addAttachment(new File([f.content], f.name, { type: 'text/plain' }), true, true);
+        if (!last && !lastAtts.length && ex.files.length) last = ' ';
+      }
+      if (last.trim()) { $('input').value = last; autoGrow(); }
       if (lastAtts.length) restoreMsgAtts(lastAtts);
       if (!last && !lastAtts.length) toast('אין פרומפט לשחזור', true);
       $('input').focus();
@@ -3263,6 +3432,7 @@ function onHalt(m) {
   const ref = {
     type: 'halt', reason: m.reason || 'error', title: m.title || 'התור נעצר',
     detail: m.detail || '', soft: !!m.soft, model: m.model || '', at: m.at || Date.now(),
+    ...(m.login ? { login: m.login } : {}),
   };
   dlog('halt', { reason: ref.reason, soft: ref.soft, model: ref.model });
   // ensureLive מבטיח שיש הודעת עוזר לתלות עליה — גם לתור שנפל לפני מילה אחת
@@ -3288,8 +3458,9 @@ async function sendMessage(text) {
   // שתוצאת ביניים שעדיין לא נסגרה תיכנס לטקסט הנשלח ולא תיזרק.
   if (dictOn) dictStop();
   text = (text != null ? text : $('input').value).trim();
-  const atts = pendingAtts.slice();
-  if (!text && !atts.length) { toast('כתוב הודעה או צרף תמונה'); return; }
+  let atts = pendingAtts.slice();
+  if (!text && !atts.length) { toast('כתוב הודעה או צרף קובץ'); return; }
+  const typed = text;
   // כרטיס שאלה/אישור פתוח — גם לחיצה על שלח (לא רק Enter) לא אמורה לשרשר במקום לענות
   if (pendingPerms && pendingPerms.size > 0) {
     const asks = pendingAskCount();
@@ -3324,25 +3495,28 @@ async function sendMessage(text) {
     // בכך שהחלון הזה יישאר פתוח עד שיגיע תורו
     if (atts.length) {
       try { await Promise.all(atts.map(a => a.ready)); } catch {}
-      if (atts.some(a => a.status === 'err')) { toast('חלק מהתמונות לא הועלו — נסה שוב', true); return; }
+      if (atts.some(a => a.status === 'err')) { toast('חלק מהצירופים לא הועלו — נסה שוב', true); return; }
+      atts = atts.filter(a => a.status !== 'gone');
+      if (!text && !atts.length) return;
     }
-    const images = atts.filter(a => a.data).map(a => ({ media_type: a.media, data: a.data }));
+    const out = buildOutgoing(text, atts);
+    text = out.text;
+    const images = out.images;
     subscribeActive();   // התור נשמר על הסשן בשרת, ולכן חייב מנוי פעיל
     stampConvControls(conv);
     const nonce = uid();
     const ok = sendQueueCmd('queue_add', {
       text, images, nonce,
-      atts: atts.map(attWire),
+      atts: out.wire,
       cwd: $('cwd').value, model: $('model').value, effort: $('effort').value,
       permissionMode: permValue(), resumeSessionId: resumeIdFor(conv),
-      tools: !!conv.tools,   // בצ'אט אנונימי: האם הכלים הופעלו במפורש
       ...turnPayloadExtras(),
     });
     if (!ok) { toast('אין חיבור לשרת', true); return; }
-    rememberSend(nonce, atts);
+    rememberSend(nonce, out.sent);
     // היסטוריית הפרומפטים (חץ למעלה) נשמרת בקובץ ההגדרות שבדיסק — כלומר היא
     // עקבה לכל דבר. מה שנכתב בצ'אט אנונימי לא נכנס אליה.
-    if (text && !conv.anon) { if (!Array.isArray(store.history)) store.history = []; store.history.unshift(text); store.history = store.history.slice(0, 50); histIdx = -1; }
+    if (typed && !conv.anon) { if (!Array.isArray(store.history)) store.history = []; store.history.unshift(typed); store.history = store.history.slice(0, 50); histIdx = -1; }
     clearPendingAtts();
     clearComposer();
     return;
@@ -3357,35 +3531,38 @@ async function sendMessage(text) {
 
   // המתנה לסיום העלאת התמונות (אם יש)
   if (atts.length) {
-    setBusy(true); const wt = $('workingText'); if (wt) wt.textContent = 'מעלה תמונות…';
+    setBusy(true); const wt = $('workingText'); if (wt) wt.textContent = 'מעלה צירופים…';
     try { await Promise.all(atts.map(a => a.ready)); } catch {}
     if (atts.some(a => a.status === 'err')) {
       streamOwnerId = null; setBusy(false);
-      toast('חלק מהתמונות לא הועלו — נסה שוב', true);
+      toast('חלק מהצירופים לא הועלו — נסה שוב', true);
       return;
     }
+    atts = atts.filter(a => a.status !== 'gone');
+    if (!text && !atts.length) { streamOwnerId = null; setBusy(false); return; }
   }
+  const out = buildOutgoing(text, atts);
+  text = out.text;
 
   live = null;
   // התמונות נשלחות כבלוקי base64 שהמודל רואה ישירות (הנתיב בצ'יפ הוא לתצוגה בלבד)
-  const images = atts.filter(a => a.data).map(a => ({ media_type: a.media, data: a.data }));
+  const images = out.images;
   // ההודעה לא מצוירת כאן אלא כשההד חוזר מהשרת. מסלול רינדור אחד לכל המכשירים
   // מבטיח שהמסך בטלפון ובמחשב זהה; ה-nonce מחזיר לנו את הקבצים המקומיים כדי
   // שהתצוגה המקדימה של התמונות לא תאבד בדרך.
   const nonce = uid();
-  rememberSend(nonce, atts);
+  rememberSend(nonce, out.sent);
   subscribeActive();
   ws.send(JSON.stringify({
     type: 'user', text, images, nonce,
-    atts: atts.map(attWire),
+    atts: out.wire,
     conversationId: conv.id, resumeSessionId: resumeIdFor(conv),
     cwd: $('cwd').value, model: $('model').value, effort: $('effort').value, permissionMode: permValue(),
-    tools: !!conv.tools,   // בצ'אט אנונימי: האם הכלים הופעלו במפורש
     ...turnPayloadExtras(),
   }));
-  if (text && !conv.anon) {
+  if (typed && !conv.anon) {
     if (!Array.isArray(store.history)) store.history = [];
-    store.history.unshift(text); store.history = store.history.slice(0, 50); histIdx = -1;
+    store.history.unshift(typed); store.history = store.history.slice(0, 50); histIdx = -1;
   }
   clearComposer();
   clearPendingAtts();
@@ -3431,6 +3608,9 @@ function setBusy(state, opts) {
   $('working').classList.toggle('hidden', !state);
   // מחלקה גלובלית שמפעילה את כל האינדיקטורים הבולטים (פס עליון, זוהר, תווית)
   document.body.classList.toggle('busy', state);
+  // התמליל אינו אזור חי (aria-live=off); aria-busy אומר לטכנולוגיה מסייעת שהוא
+  // בעיצומו של שינוי, וסיום התור מוכרז פעם אחת באזור ההכרזה.
+  $('log').setAttribute('aria-busy', state ? 'true' : 'false');
   if (typeof layoutComposerOrbit === 'function') layoutComposerOrbit();
   // הפסיל עובר דרך setStatus — כך סיום תור בזמן ניתוק לא יכתוב «מוכן»/«מחובר» בשקר
   if (state) setStatus('busy', 'עובד…');
@@ -3439,7 +3619,7 @@ function setBusy(state, opts) {
   if (state) { resetTurnTok(); godTurn = []; renderWorking(); }
   // מעבר busy→פנוי = התור הסתיים: הבזק "הסתיים" בולט.
   // park: רק עזבנו את השיחה. התור ממשיך בשרת, ואין מה לחגוג.
-  if (was && !state && !(opts && opts.park)) { flashDone(); haptic(HAPTIC_DONE); }
+  if (was && !state && !(opts && opts.park)) { flashDone(); haptic(HAPTIC_DONE); announce('התשובה הושלמה'); }
   syncWakeLock();
 }
 
@@ -3569,7 +3749,7 @@ function renderConversation() {
     if (m.role === 'user') {
       const row = el('div', 'row user'); const wrap = el('div', 'wrap'); const col = el('div', 'u-col');
       const b = el('div', 'bubble');
-      if (m.text) b.appendChild(document.createTextNode(m.text));
+      if (m.text) appendUserText(b, m.text, m.atts);
       if (m.atts && m.atts.length) b.appendChild(renderMsgAtts(m.atts));
       col.appendChild(b); attachMsgActions(col, 'user', () => m.text || '', m);
       wrap.appendChild(col); row.appendChild(wrap); log.appendChild(row);
@@ -3580,11 +3760,13 @@ function renderConversation() {
       for (const b of (m.blocks || [])) {
         if (b.type === 'text') { const box = el('div', 'md'); box.innerHTML = renderMd(b.text); content.appendChild(box); enhance(box); }
         else if (b.type === 'image') content.appendChild(renderImageGallery([b]));
+        else if (b.type === 'file') content.appendChild(renderFileCard(b));
         else if (b.type === 'thinking') { const d = el('details', 'tool'); d.innerHTML = `<summary><span class="ticon">⋯</span><span class="tname">חשיבה</span><span class="tprev"></span><span class="chev">▸</span></summary><div class="tbody"><div class="md think"></div></div>`; fillThink(d, b, false); content.appendChild(d); }
         else if (b.type === 'tool') { content.appendChild(renderToolCard(b)); }
         else if (b.type === 'ask') { content.appendChild(renderAskCard(b)); }
         else if (b.type === 'halt') { content.appendChild(renderHaltCard(b)); }
         else if (b.type === 'god') { content.appendChild(renderGodCard(b)); }
+        else if (b.type === 'router') { content.appendChild(renderRouterCard(b)); }
       }
       if (m.awaiting) content.appendChild(renderAwaitBanner());
       if (assistantText(m)) attachMsgActions(wrap, 'assistant', () => assistantText(m));
@@ -3592,6 +3774,10 @@ function renderConversation() {
     }
   }
   hideWelcome();
+  // שורות היסטוריה לא נכנסות באנימציה: ‎rowIn‎ הושמע על כל שורה בכל החלפת שיחה
+  // וטעינה. מסמנים אותן באותו מחזור סינכרוני, לפני שנעשה חישוב סגנון — כך
+  // רק שורות שמצטרפות אחר כך (תור חי) מונפשות.
+  log.querySelectorAll(':scope > .row').forEach((r) => r.classList.add('settled'));
   if (keepLive && activeId === streamOwnerId && live) {
     rebindLiveDom();
     if (awaitingServer) syncAwaitBanner();
@@ -3653,7 +3839,13 @@ function convMatches(c, q) {
 }
 function startRename(c, item, titleEl) {
   const inp = el('input', 'c-rename'); inp.value = c.title || '';
-  item.replaceChild(inp, titleEl); inp.focus(); inp.select();
+  // השורה היא עכשיו מעטפת עם כפתור פתיחה + כפתור מחיקה אחים. שדה טקסט בתוך כפתור
+  // אינו תקין (ובפיירפוקס אי אפשר לסמן בו טקסט), לכן מסתירים את כפתור הפתיחה
+  // ומציבים את השדה לצידו; כל יציאה מהעריכה בונה את הרשימה מחדש.
+  const main = titleEl.closest('.c-main');
+  if (main && main.parentNode === item) { item.insertBefore(inp, main); main.hidden = true; }
+  else item.replaceChild(inp, titleEl);
+  inp.focus(); inp.select();
   let done = false;
   const commit = () => {
     if (done) return; done = true;
@@ -3677,11 +3869,11 @@ function startRename(c, item, titleEl) {
 }
 
 /** שינוי שם בלי לחיצה כפולה — לטלפון וללוח הפקודות. */
-function renameConvPrompt(c) {
+async function renameConvPrompt(c) {
   if (!c) c = activeConv();
   if (!c) { toast('אין שיחה פעילה', true); return; }
   if (c.anon) { toast('לצ׳אט אנונימי אין שם לשינוי', true); return; }
-  const v = prompt('שם חדש לשיחה', c.title || '');
+  const v = await promptDialog({ title: 'שם חדש לשיחה', value: c.title || '', confirmLabel: 'שמור' });
   if (v == null) return;
   const t = v.trim();
   if (!t) return;
@@ -3692,39 +3884,46 @@ function renameConvPrompt(c) {
   toast('השם עודכן');
 }
 
-/** לחיצה ארוכה לשינוי שם במגע — לחיצה כפולה לא אמינה באצבע. */
+/** לחיצה כפולה משנה שם; במגע היא מזוהה ב-main.onclick.
+ *  לחיצה ארוכה על שורה ברשימה מעתיקה את מזהה השיחה (bindConvIdCopy). */
 function bindTitleRename(t, c, item) {
   if (c.anon) {
     t.title = 'צ׳אט אנונימי — הכותרת קבועה, כדי שתוכן השיחה לא יופיע ברשימה';
     return;
   }
   {
-    const hint = isTouch() ? 'לחיצה ארוכה לשינוי שם' : 'לחיצה כפולה לשינוי שם';
+    const hint = 'לחיצה כפולה לשינוי שם · לחיצה ארוכה להעתקת המזהה';
     t.title = (c.title && c.title.length > 18) ? (c.title + ' · ' + hint) : hint;
   }
-  t.ondblclick = (e) => { e.stopPropagation(); startRename(c, item, t); };
-  let hold = 0;
-  let sx = 0, sy = 0;
-  let armed = false;
-  t.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse') return;
+  // במגע הלחיצה הכפולה מזוהה ב-main.onclick (עם השהיית הלחיצה הבודדת) — כאן רק עכבר
+  t.ondblclick = (e) => { e.stopPropagation(); if (item._lastPtr === 'mouse' || !item._lastPtr) startRename(c, item, t); };
+}
+/** לחיצה ארוכה על שורת שיחה מעתיקה את המזהה הייחודי שלה (c.id). */
+function bindConvIdCopy(main, c, item) {
+  let hold = 0, sx = 0, sy = 0, armed = false;
+  main.addEventListener('pointerdown', (e) => {
+    item._lastPtr = e.pointerType;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     sx = e.clientX; sy = e.clientY; armed = false;
-    hold = setTimeout(() => {
+    hold = setTimeout(async () => {
       hold = 0; armed = true;
-      item._renameHold = true;
-      startRename(c, item, t);
+      item._renameHold = true;          // בולע את ה-click שאחרי השחרור
+      try { navigator.vibrate && navigator.vibrate(15); } catch {}
+      toast((await copyText(c.id)) ? 'המזהה הועתק: ' + c.id : 'ההעתקה נכשלה');
     }, 500);
   });
   const clear = (e) => {
     if (hold) { clearTimeout(hold); hold = 0; }
     if (armed && e) { e.preventDefault(); e.stopPropagation(); }
   };
-  t.addEventListener('pointerup', clear);
-  t.addEventListener('pointercancel', clear);
-  t.addEventListener('pointermove', (e) => {
-    if (!hold) return;
-    if (Math.hypot(e.clientX - sx, e.clientY - sy) > 12) clear();
+  main.addEventListener('pointerup', clear);
+  main.addEventListener('pointercancel', clear);
+  main.addEventListener('pointerleave', () => { if (hold) { clearTimeout(hold); hold = 0; } });
+  main.addEventListener('pointermove', (e) => {
+    if (hold && Math.hypot(e.clientX - sx, e.clientY - sy) > 12) clear();
   });
+  // תפריט ההקשר של הדפדפן (בחירת טקסט וכו') קופץ בלחיצה ארוכה במגע
+  main.addEventListener('contextmenu', (e) => { if (e.pointerType !== 'mouse' || armed || hold) e.preventDefault(); });
 }
 function renderConvList() {
   const list = $('convList'); list.innerHTML = '';
@@ -3735,8 +3934,13 @@ function renderConvList() {
   for (const c of convs) {
     const bucket = convBucket(convTime(c));
     if (bucket !== lastBucket) { list.appendChild(el('div', 'conv-group', BUCKET_LABEL[bucket])); lastBucket = bucket; }
+    // מעטפת + שני כפתורים אחים (פתיחה, מחיקה). קודם זה היה div עם onclick בלבד:
+    // לא ממוקד, בלי תפקיד — משתמש מקלדת או קורא מסך לא יכול היה לפתוח שום שיחה.
+    // כפתור בתוך כפתור אסור, ולכן המחיקה אחות ולא צאצאית.
     const item = el('div', 'conv' + (c.id === activeId ? ' active' : '') + (c.anon ? ' anon' : ''));
-    const t = el('span', 'c-title', c.title || 'שיחה'); item.appendChild(t);
+    const main = el('button', 'c-main'); main.type = 'button';
+    if (c.id === activeId) main.setAttribute('aria-current', 'true');
+    const t = el('span', 'c-title', c.title || 'שיחה'); main.appendChild(t);
     const run = procOf(c.id);
     // נקודה רק כשיש מה לראות: תור שרץ, תהליכי ילד, או סשן אחר שחי במקביל.
     // סשן רדום של השיחה הפתוחה אינו אירוע — התהליך שלו פשוט ממתין להודעה הבאה.
@@ -3746,34 +3950,45 @@ function renderConvList() {
       d.title = run.running
         ? 'הסשן עובד עכשיו'
         : (n ? (n === 1 ? 'תהליך ילד אחד פעיל' : n + ' תהליכי ילד פעילים') : 'סשן חי במקביל');
-      item.appendChild(d);
+      main.appendChild(d);
     }
-    if (c.anon) { const b = el('span', 'c-anon', 'לא נשמר'); b.title = 'צ׳אט אנונימי — קיים רק בזיכרון. כל מעבר ממנו מוחק אותו, בלי דרך לחזור'; item.appendChild(b); }
+    if (c.anon) { const b = el('span', 'c-anon', 'לא נשמר'); b.title = 'צ׳אט אנונימי — קיים רק בזיכרון. כל מעבר ממנו מוחק אותו, בלי דרך לחזור'; main.appendChild(b); }
     // הסוכן מסומן רק כשהוא אינו ברירת המחדל: כך הסימון אומר משהו, במקום
     // להופיע על כל שורה ולהפוך לרקע. הוא גם מסביר מראש למה "המשך" בשיחה הזו
     // ידרוש מודל Cursor — מזהה סשן אינו קביל אצל הסוכן השני.
     if (c.sessionAgent === 'cursor') {
       const b = el('span', 'c-agent', 'Cursor');
       b.title = 'שיחה של cursor-agent — המשך שלה דורש מודל Cursor';
-      item.appendChild(b);
+      main.appendChild(b);
     }
-    item.appendChild(el('span', 'c-time', shortAgo(convTime(c))));
-    const del = el('button', 'c-del', '×'); del.title = 'מחק שיחה';
+    main.appendChild(el('span', 'c-time', shortAgo(convTime(c))));
+    item.appendChild(main);
+    const del = el('button', 'c-del'); del.type = 'button';
+    del.innerHTML = ICON_X;
+    del.title = 'מחק שיחה'; del.setAttribute('aria-label', 'מחק שיחה: ' + (c.title || 'שיחה'));
     del.onclick = (e) => { e.stopPropagation(); deleteConv(c.id); };
     item.appendChild(del);
     // closeDrawer לפני switchConv ולא בתוכו: בחירה בשיחה שכבר פעילה יוצאת
     // מ-switchConv מיד, והמגירה נשארה פתוחה בדיוק כשהתכוונת לחזור אל השיחה.
-    item.onclick = () => {
+    main.onclick = () => {
       if (item._renameHold) { item._renameHold = false; return; }
+      // במגע אין dblclick אמין: הלחיצה הבודדת מושהית מעט, ולחיצה שנייה בתוך החלון משנה שם
+      if (item._lastPtr && item._lastPtr !== 'mouse' && !c.anon) {
+        if (item._tapT) { clearTimeout(item._tapT); item._tapT = 0; startRename(c, item, t); return; }
+        item._tapT = setTimeout(() => { item._tapT = 0; closeDrawer(); switchConv(c.id); }, 280);
+        return;
+      }
       closeDrawer(); switchConv(c.id);
     };
     bindTitleRename(t, c, item);
+    bindConvIdCopy(main, c, item);
     list.appendChild(item);
     // קטע ההקשר שהשרת מצא בגוף השיחה — מראה למה השיחה הזו תואמת
     const snip = searchHits && searchHits.get(c.id);
     if (q && snip) {
       const s = el('div', 'conv-snip', snip);
       s.onclick = () => { closeDrawer(); switchConv(c.id); };
+      asButton(s, 'פתח את השיחה: ' + (c.title || 'שיחה'));
       list.appendChild(s);
     }
   }
@@ -3781,7 +3996,7 @@ function renderConvList() {
 async function switchConv(id) {
   if (id === activeId) return;
   if (dictOn) dictStop();             // העוגן שייך לטיוטה של השיחה שעוזבים
-  if (!leaveAnon(id)) return;         // עזיבת צ'אט אנונימי מוחקת אותו; ביטול = נשארים
+  { const ok = leaveAnon(id); if (ok !== true && !(await ok)) return; }   // עזיבת צ'אט אנונימי מוחקת אותו; ביטול = נשארים
   stashDraft();                       // הטיוטה של השיחה הנוכחית נשמרת לפני המעבר
   // תור רץ בשיחה אחרת ממשיך בשרת. המסך של השיחה שאליה עוברים חופשי —
   // אפשר לשלוח ולשנות בה בוררים בלי לעצור את מה שרץ שם.
@@ -3820,13 +4035,13 @@ async function switchConv(id) {
   if (activeId === id) { restoreDraft(); applyConvControls(); renderQueue(); }
   closeDrawer();
 }
-function deleteConv(id) {
+async function deleteConv(id) {
   // אנונימית: אין קובץ למחוק, ויש מסלול ניקוי משלה (תהליך + זיכרון בשני הצדדים)
   const anon = convById(id);
   if (anon && anon.anon) {
     // אותו אישור כמו יציאה/מעבר — × ברשימה לא אמור למחוק בטעות בלי שאלה
     if (activeId === anon.id) {
-      if (!leaveAnon(null)) return;
+      { const ok = leaveAnon(null); if (ok !== true && !(await ok)) return; }
       // leaveAnon משאיר activeId=null לטובת switchConv; כאן אין יעד — בוחרים אח
       stick = true;
       activeId = store.convs[0] ? store.convs[0].id : null;
@@ -3838,13 +4053,16 @@ function deleteConv(id) {
       if (c && c.loaded && activeId === c.id) { restoreDraft(); applyConvControls(); renderQueue(); }
       return;
     }
-    if (!anonLeaveOk(anon)) return;
+    { const ok = anonLeaveOk(anon); if (ok !== true && !(await ok)) return; }
     endAnon();
     return;
   }
   const victim = convById(id);
   const label = victim && victim.title ? clamp(victim.title, 40) : 'השיחה';
-  if (!confirm(`למחוק את «${label}»?\nהתמליל יימחק מהדיסק — אין דרך לשחזר.`)) return;
+  if (!(await confirmDialog({
+    title: `למחוק את «${label}»?`, body: 'התמליל יימחק מהדיסק — אין דרך לשחזר.',
+    confirmLabel: 'מחק', danger: true,
+  }))) return;
   if (busy && id === streamOwnerId) {
     interruptTurn();
     abandonTurn();
@@ -4015,7 +4233,7 @@ function renderUsageMeter(w, absoluteReset, opts = {}) {
    הרצועה הקומפקטית מציגה סוכן אחד (השבב מחליף ביניהם, והבחירה נשמרת), והחלון
    הצף מציג תמיד את שניהם — שם יש מקום, ושם משווים.
    ========================================================================== */
-const USAGE_SOURCES = ['claude', 'cursor'];
+const USAGE_SOURCES = ['claude', 'cursor', 'codex', 'antigravity'];
 /* המספרים ש‎Cursor‎ מחזיר חיים בקצה התחתון של הסולם — אחוזים בודדים של
    מחזור חיוב שלם — ולכן המדים שלו מקבלים דיוק עשרוני ופס נראה גם בשבריר אחוז. */
 const CURSOR_METER = { precise: true, sliver: true };
@@ -4028,13 +4246,14 @@ const CURSOR_WINDOW_NAMES = {
   'cursor-auto': 'מודלים של קרסר',
   'cursor-grok-bot': 'גרוק בוט',
 };
-let usageData = { claude: null, cursor: null };
+let usageData = { claude: null, cursor: null, codex: null, antigravity: null };
 
 function usageSource() {
   const s = store.settings && store.settings.usageSource;
   return USAGE_SOURCES.includes(s) ? s : 'claude';
 }
-const usageSourceName = (s) => (s === 'cursor' ? 'Cursor' : 'Claude');
+const usageSourceName = (s) => ({ claude: 'Claude', cursor: 'Cursor', codex: 'Codex', antigravity: 'Antigravity' }[s] || 'Claude');
+const nextUsageSource = () => USAGE_SOURCES[(USAGE_SOURCES.indexOf(usageSource()) + 1) % USAGE_SOURCES.length];
 
 function setUsageSource(src) {
   if (!USAGE_SOURCES.includes(src)) src = 'claude';
@@ -4046,7 +4265,7 @@ function setUsageSource(src) {
 /** החלונות של סוכן אחד, מכל צורת תשובה שהיא. */
 function usageWindowsOf(src, u) {
   if (!u) return [];
-  if (src === 'cursor') return Array.isArray(u.windows) ? u.windows : [];
+  if (src === 'cursor' || src === 'codex' || src === 'antigravity') return Array.isArray(u.windows) ? u.windows : [];
   return usageWindowsFromPayload(u);
 }
 
@@ -4065,6 +4284,7 @@ function stripWindows(src, u) {
     // מודלים של קרסר אחרונים: השם ארוך, והוא מקבל שורה שלמה בתחתית התיבה.
     return [...general, ...bot, ...auto, ...unlimited, ...rest].slice(0, 3);
   }
+  if (src === 'codex' || src === 'antigravity') return windows;
   const session = windows.filter((w) => w.kind === 'session');
   const weekly = windows.filter((w) => w.kind === 'weekly_all');
   const scoped = windows
@@ -4114,7 +4334,7 @@ function renderComposerUsage() {
   if (!host || !strip || !chip || !open) return;
 
   const src = usageSource();
-  const other = src === 'claude' ? 'cursor' : 'claude';
+  const other = nextUsageSource();
   const shown = stripWindows(src, usageData[src]);
 
   const mopts = src === 'cursor' ? CURSOR_METER : {};
@@ -4123,7 +4343,7 @@ function renderComposerUsage() {
   if (!shown.length) host.appendChild(el('div', 'cu-empty', `אין נתוני מכסה מ-${usageSourceName(src)}`));
 
   const maxLevel = shown.reduce((m, w) => Math.max(m, usageLevel(w.pct)), 0);
-  strip.classList.remove('src-claude', 'src-cursor');
+  strip.classList.remove('src-claude', 'src-cursor', 'src-codex', 'src-antigravity');
   strip.classList.add('src-' + src);
   strip.classList.toggle('warn', maxLevel === 1);
   strip.classList.toggle('hot', maxLevel === 2);
@@ -4137,7 +4357,7 @@ function renderComposerUsage() {
   chip.setAttribute('aria-label', chip.title);
 
   const tip = shown.map((w) => `${compactUsageLabel(w)} ${fmtUsagePct(w.pct, mopts.precise)}`).join(' · ');
-  open.title = tip ? `לחץ לפירוט שתי המכסות · ${tip}` : 'לחץ לפירוט מגבלות הניצול';
+  open.title = tip ? `לחץ לפירוט המכסות · ${tip}` : 'לחץ לפירוט מגבלות הניצול';
 }
 
 function renderClaudeUsage(u) {
@@ -4228,17 +4448,40 @@ function renderCursorUsage(u) {
   if (planEl) { planEl.textContent = label; planEl.hidden = !label; }
 }
 
+function renderCodexUsage(u) {
+  const host = $('usageCodexMeters');
+  if (!host) return;
+  const windows = usageWindowsOf('codex', u);
+  host.innerHTML = '';
+  for (const w of windows) host.appendChild(renderUsageMeter(w, w.kind !== 'session'));
+  $('usageCodexEmpty').hidden = windows.length > 0;
+  const label = planLabel(u && u.plan);
+  $('usageCodexPlan').textContent = label;
+  $('usageCodexPlan').hidden = !label;
+}
+
+function renderAgyUsage(u) {
+  const host = $('usageAgyMeters');
+  if (!host) return;
+  const windows = usageWindowsOf('antigravity', u);
+  host.innerHTML = '';
+  for (const w of windows) host.appendChild(renderUsageMeter(w, w.kind !== 'session'));
+  $('usageAgyEmpty').hidden = windows.length > 0;
+}
+
 function paintUsage() {
   renderClaudeUsage(usageData.claude);
   renderCursorUsage(usageData.cursor);
+  renderCodexUsage(usageData.codex);
+  renderAgyUsage(usageData.antigravity);
   renderComposerUsage();
 }
 
 const getJSON = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
 async function refreshUsage() {
-  const [claude, cursor] = await Promise.all([getJSON('/api/usage'), getJSON('/api/usage/cursor')]);
-  usageData = { claude, cursor };
+  const [claude, cursor, codex, antigravity] = await Promise.all([getJSON('/api/usage'), getJSON('/api/usage/cursor'), getJSON('/api/usage/codex'), getJSON('/api/usage/agy')]);
+  usageData = { claude, cursor, codex, antigravity };
   paintUsage();
 }
 
@@ -4331,6 +4574,7 @@ function setUsageModalOpen(open) {
   if (!modal) return;
   if (open) modal._returnFocus = document.activeElement;
   modal.classList.toggle('hidden', !open);
+  lockBackground('usage', open);
   if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   if (strip) strip.classList.toggle('open', open);
   document.body.style.overflow = open ? 'hidden' : '';
@@ -4340,8 +4584,9 @@ function setUsageModalOpen(open) {
     document.removeEventListener('keydown', onUsageModalKeydown, true);
     document.addEventListener('keydown', onUsageModalKeydown, true);
     refreshUsage();
-    const close = $('usageModalClose');
-    if (close) close.focus();
+    // פוקוס על הכרטיס ולא על ✕: טבעת סביב כפתור הסגירה ברגע הפתיחה נראתה כמצב תקוע
+    const card = modal.querySelector('.usage-card');
+    if (card) card.focus();
   } else {
     document.removeEventListener('keydown', onUsageModalKeydown, true);
     if (modal._returnFocus && typeof modal._returnFocus.focus === 'function') {
@@ -4524,9 +4769,154 @@ function showWelcome() {
     sg.appendChild(b);
   }
   w.querySelector('.hero').appendChild(sg);
+  // שורה שקטה אחת: איך מגיעים לשלושת הדברים שאי אפשר לגלות לבד. לא עוד כרטיסים.
+  const tips = el('p', 'hero-tips');
+  tips.innerHTML = '<span><kbd>/</kbd> פקודות</span><span><kbd>@</kbd> קבצים</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd> חיפוש ופעולות</span>';
+  w.querySelector('.hero').appendChild(tips);
   log.appendChild(w);
 }
 function hideWelcome() { const w = $('log').querySelector('.welcome'); if (w) w.remove(); }
+
+// ---------- כפתורים שאינם <button> ----------
+/** סימן ✕ בקו אחיד (ראו .gi ב-style.css) — לכפתורים שנבנים ב-JS. */
+const ICON_X = '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11"/><path d="M17.5 6.5l-11 11"/></svg>';
+/**
+ * הופך אלמנט שלא יכול להיות <button> (תמונה ממוזערת, צ'יפ מורכב) לכזה שאפשר
+ * להגיע אליו ולהפעיל אותו מהמקלדת: תפקיד, tabindex, ו-Enter/רווח שמפעילים את
+ * אותו click שהעכבר מפעיל. בלי זה כל פעולה כזו הייתה עכבר בלבד.
+ */
+function asButton(node, label) {
+  node.setAttribute('role', 'button');
+  node.tabIndex = 0;
+  if (label) node.setAttribute('aria-label', label);
+  node.addEventListener('keydown', (e) => {
+    if (e.target !== node) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); node.click(); }
+  });
+  return node;
+}
+
+/* ---------- פוקוס: מלכודת Tab, בידוד הרקע והכרזות ---------- */
+const FOCUSABLE_SEL = 'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+function focusablesIn(root) {
+  if (!root || root.classList.contains('hidden')) return [];
+  return [...root.querySelectorAll(FOCUSABLE_SEL)]
+    .filter((n) => !n.disabled && !n.hidden && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== 'hidden');
+}
+/** מלכודת Tab בתוך root. מחזירה true אם טיפלה באירוע. */
+function trapTab(e, root) {
+  if (e.key !== 'Tab') return false;
+  const list = focusablesIn(root);
+  if (!list.length) { e.preventDefault(); if (root.tabIndex >= -1) try { root.focus(); } catch {} return true; }
+  const first = list[0], last = list[list.length - 1], a = document.activeElement;
+  if (e.shiftKey && (a === first || !root.contains(a))) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (a === last || !root.contains(a))) { e.preventDefault(); first.focus(); }
+  return true;
+}
+/**
+ * כל חלונית מודאלית חוסמת את האפליקציה שמאחוריה: ‎inert‎ על ‎.app‎ מוציא אותה
+ * גם מסדר ה-Tab וגם מעץ הנגישות. ‎aria-modal‎ לבדו אינו נאכף בכל קורא מסך, ובלי
+ * חסימה Tab דלף החוצה (13 מתוך 14 לחיצות בלוח הפקודות נחתו מאחוריו).
+ * מפתחות, ולא דגל בוליאני: כמה חלוניות יכולות להיות פתוחות יחד (דיאלוג מעל חלונית).
+ */
+const bgLocks = new Set();
+function lockBackground(key, on) {
+  if (on) bgLocks.add(key); else bgLocks.delete(key);
+  const app = document.querySelector('.app');
+  if (app) app.inert = bgLocks.size > 0;
+}
+/** הכרזה לקורא מסך (אזור חי נפרד מהתמליל). */
+function announce(text) {
+  const n = $('srAnnounce'); if (!n) return;
+  n.textContent = '';
+  setTimeout(() => { n.textContent = text; }, 30);   // איפוס+השהיה: אחרת אותו משפט פעמיים ברצף לא מוכרז
+}
+
+/* ---------- דיאלוג אישור/הנחיה — מחליף confirm() ו-prompt() ----------
+   confirm/prompt חוסמים את ה-JS: פריימים מה-WebSocket נערמים עד שסוגרים אותם,
+   והם אינם RTL ואינם בשפה העיצובית. כאן Promise: ‎confirmDialog‎ → boolean,
+   ‎promptDialog‎ → string|null. דיאלוגים נערמים בתור (לא שניים ביחד).
+   ברירת המחדל במחיקה (danger) היא «ביטול» — Enter לא הורס בטעות. */
+const dialogQueue = [];
+let dialogActive = null;
+function dialog(opts) {
+  return new Promise((resolve) => { dialogQueue.push({ opts: opts || {}, resolve }); if (!dialogActive) dialogNext(); });
+}
+function confirmDialog(opts) { return dialog({ ...opts, kind: 'confirm' }); }
+function promptDialog(opts) { return dialog({ ...opts, kind: 'prompt' }); }
+function dialogNext() {
+  const job = dialogQueue.shift();
+  if (!job) { dialogActive = null; return; }
+  const { opts, resolve } = job;
+  const root = $('dialog'), ok = $('dialogOk'), cancel = $('dialogCancel'), inp = $('dialogInput');
+  const isPrompt = opts.kind === 'prompt';
+  const returnFocus = document.activeElement;
+  $('dialogTitle').textContent = opts.title || '';
+  $('dialogBody').textContent = opts.body || '';
+  ok.textContent = opts.confirmLabel || 'אישור';
+  cancel.textContent = opts.cancelLabel || 'ביטול';
+  ok.className = 'dialog-btn ' + (opts.danger ? 'danger' : 'primary');
+  inp.classList.toggle('hidden', !isPrompt);
+  inp.value = isPrompt ? (opts.value || '') : '';
+  inp.setAttribute('aria-label', opts.title || '');
+  root.setAttribute('role', opts.danger ? 'alertdialog' : 'dialog');
+  root.classList.remove('hidden');
+  lockBackground('dialog', true);
+  let finished = false;
+  const finish = (val) => {
+    if (finished) return; finished = true;
+    window.removeEventListener('keydown', onKey, true);
+    root.removeEventListener('click', onBackdrop);
+    ok.onclick = cancel.onclick = null;
+    root.classList.add('hidden');
+    lockBackground('dialog', false);
+    if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function') { try { returnFocus.focus(); } catch {} }
+    dialogActive = null;
+    resolve(val);
+    dialogNext();
+  };
+  const accept = (event) => {
+    if (opts.trusted && !event?.isTrusted) return;
+    finish(isPrompt ? inp.value : true);
+  };
+  const reject = () => finish(isPrompt ? null : false);
+  const onKey = (e) => {
+    // capture על window: שלב הלכידה מגיע ל-window לפני כל מאזין של document, כך שהדיאלוג תמיד קודם
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); reject(); return; }
+    if (e.key === 'Enter' && e.target === inp) { e.preventDefault(); e.stopImmediatePropagation(); accept(e); return; }
+    if (e.key === 'Tab') { e.stopImmediatePropagation(); trapTab(e, root); }
+  };
+  const onBackdrop = (e) => { if (e.target === root) reject(); };
+  ok.onclick = accept; cancel.onclick = reject;
+  window.addEventListener('keydown', onKey, true);
+  root.addEventListener('click', onBackdrop);
+  dialogActive = { finish, reject };
+  const first = isPrompt ? inp : (opts.danger ? cancel : ok);
+  try { first.focus(); if (isPrompt) inp.select(); } catch {}
+}
+
+/* ---------- בידוד טוקנים לטיניים בתוך עברית ----------
+   נתיב כמו ‎/home/yali/x/y‎ בתוך משפט עברי מתפרק: האלגוריתם הדו-כיווני מצמיד
+   את ה-‎/‎ המוביל לקטע הלטיני שלפניו, והסדר מתהפך ("claude/sol/sol.log./~-ל").
+   עוטפים כל טוקן כזה (נתיב, URL, ‎--flag‎) ב-‎<bdi dir=ltr>‎ — הטקסט עצמו לא משתנה
+   (textContent זהה, ולכן חיפוש והעתקה לא מושפעים). */
+const LTR_TOKEN_RE = /(?:https?:\/\/[^\s<>"')\]]+|(?:~|\.{1,2})?\/(?:[\w.@+\-]+\/)*[\w.@+\-]+|--[a-z][\w-]*)/gi;
+function appendBidiText(parent, text) {
+  text = String(text == null ? '' : text);
+  let pos = 0, m;
+  LTR_TOKEN_RE.lastIndex = 0;
+  while ((m = LTR_TOKEN_RE.exec(text))) {
+    // "/" בודד או שבר ("ו/או") אינו נתיב: דורשים לפחות מקטע אחד אחרי הלוכסן
+    if (m.index > pos) parent.appendChild(document.createTextNode(text.slice(pos, m.index)));
+    const b = document.createElement('bdi'); b.dir = 'ltr'; b.textContent = m[0];
+    parent.appendChild(b);
+    pos = m.index + m[0].length;
+  }
+  if (pos < text.length) parent.appendChild(document.createTextNode(text.slice(pos)));
+  return parent;
+}
+/** אלמנט טקסט (הערה, רמז) עם בידוד טוקנים — ‎el(...)‎ בלי innerHTML. */
+function bidiEl(tag, cls, text) { const n = el(tag, cls); return appendBidiText(n, text); }
 
 // ---------- toasts ----------
 function toast(text, err) {
@@ -5104,17 +5494,17 @@ async function manualCheck(from) {
   const sync = $('syncBtn');
   const stale = $('resyncBtn');
   if (sync) sync.classList.add('checking');
-  if (from === stale && stale) { stale.disabled = true; stale.textContent = '⟳ בודק…'; }
+  if (from === stale && stale) { stale.disabled = true; stale.querySelector('.rs-txt').textContent = 'בודק…'; }
   try { await crossCheck('manual'); }
   finally {
     if (sync) sync.classList.remove('checking');
-    if (from === stale && stale) { stale.disabled = false; stale.textContent = '⟳ סנכרן'; }
+    if (from === stale && stale) { stale.disabled = false; stale.querySelector('.rs-txt').textContent = 'סנכרן'; }
   }
 }
 $('syncBtn').onclick = () => manualCheck($('syncBtn'));
 $('resyncBtn').onclick = () => manualCheck($('resyncBtn'));
-$('newDuet').onclick = () => {
-  if (!leaveAnon(null)) return;
+$('newDuet').onclick = async () => {
+  { const ok = leaveAnon(null); if (ok !== true && !(await ok)) return; }
   // כמו שיחה חדשה: התור הישן ממשיך ברקע; לא עוצרים ולא שואלים
   if (busy && streamOwnerId) {
     const owner = convById(streamOwnerId);
@@ -5126,8 +5516,8 @@ $('newDuet').onclick = () => {
   closeDrawer();
   newDuetConv();
 };
-function startNewChat() {
-  if (!leaveAnon(null)) return;       // לפני כל שאר הפעולות: ביטול חייב להשאיר הכול כשהיה
+async function startNewChat() {
+  { const ok = leaveAnon(null); if (ok !== true && !(await ok)) return; }       // לפני כל שאר הפעולות: ביטול חייב להשאיר הכול כשהיה
   // תור רץ בשיחה הנוכחית אינו סיכון: השיחה נשארת ברשימה והזרם ממשיך שם
   // (כמו switchConv). אין מה לאשר ואין מה לעצור — רק עוברים לשיחה חדשה.
   closeDrawer();   // אם נלחץ מתוך המגירה — היעד הוא תיבת הכתיבה, לא הרשימה
@@ -5151,35 +5541,13 @@ $('newChat').onclick = startNewChat;
 // אותו כפתור בסרגל העליון — זמין בלי לפתוח את המגירה
 $('newChatTop').onclick = startNewChat;
 $('newAnon').onclick = startAnonChat;
-$('anonExit').onclick = () => {
+$('anonExit').onclick = async () => {
   const c = anonConv();
   // אותו אישור בדיוק כמו בכל שאר מסלולי העזיבה — הכפתור אינו מקרה מיוחד,
   // הוא רק הדרך המפורשת ביותר לעשות את מה שכל יציאה עושה ממילא.
-  if (c && !anonLeaveOk(c)) return;
+  if (c) { const ok = anonLeaveOk(c); if (ok !== true && !(await ok)) return; }
   endAnon();
 };
-$('anonTools').onclick = () => {
-  const c = anonConv();
-  if (!c) return;
-  // הדגל נקבע בשורת הפקודה של התהליך, והתהליך *הוא* ההקשר של השיחה. שינוי
-  // באמצע היה מחייב הפעלה מחדש — כלומר למחוק את מה שנאמר עד כה.
-  if (c.messages.length) {
-    toast('אפשר לשנות את מצב הכלים רק לפני ההודעה הראשונה — התהליך כבר רץ עם הבחירה הנוכחית', true);
-    return;
-  }
-  // "ללא תיקייה" מכבה את הכלים בשרת בכל מקרה — הדלקה כאן הייתה מתג שלא עושה
-  // כלום, ולכן אומרים את זה במקום להעמיד פנים.
-  if (!c.tools && isNoDir(c.cwd)) {
-    toast('השיחה מוגדרת "ללא תיקייה" — כדי להפעיל כלים בחרו תיקיית עבודה בהגדרות', true);
-    return;
-  }
-  c.tools = !c.tools;
-  applyAnonMode();
-  toast(c.tools
-    ? 'כלים פעילים — שימו לב: קריאה/כתיבה של קבצים וטרמינל משאירים עקבות משל עצמם, מחוץ לשיחה'
-    : 'כלים כבויים — שיחה בלבד');
-};
-
 // ---------- הגדרות + עיצוב ----------
 let settingsOpenedAt = 0;
 let settingsReturnFocus = null;
@@ -5210,6 +5578,68 @@ function closeSettings() {
   } else if (tog) tog.focus();
 }
 
+$('restartServer').onclick = async () => {
+  const button = $('restartServer');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/restart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!response.ok) throw new Error((await response.json()).error || 'לא ניתן לבקש אתחול');
+  } catch (err) {
+    toast(err.message || 'לא ניתן לבקש אתחול', true);
+  } finally {
+    button.disabled = false;
+  }
+};
+
+function waitForSolRestart(boot) {
+  const button = $('restartServer');
+  button.disabled = true;
+  button.textContent = 'השרת מופעל מחדש…';
+  const started = Date.now();
+  const check = async () => {
+    try {
+      const response = await fetch('/api/restart/status', { cache: 'no-store' });
+      if (response.ok && (await response.json()).boot !== boot) { location.reload(); return; }
+    } catch {}
+    if (Date.now() - started < 60000) setTimeout(check, 1000);
+    else {
+      button.disabled = false;
+      button.textContent = '⏻ הפעל מחדש את שרת Sol';
+      toast('השרת עדיין לא חזר. בדקו את יומן השרת.', true);
+    }
+  };
+  setTimeout(check, 1000);
+}
+
+const solApprovalSeen = new Set();
+async function showSolMcpApproval(request) {
+  if (!request.requestId || !request.approvalToken || request.expiresAt <= Date.now() || solApprovalSeen.has(request.requestId)) return;
+  solApprovalSeen.add(request.requestId);
+  if (solApprovalSeen.size > 50) solApprovalSeen.delete(solApprovalSeen.values().next().value);
+  const restart = request.action === 'restart';
+  const action = restart ? 'להפעיל מחדש' : 'לכבות';
+  const conversation = convById(request.owner);
+  const approved = await confirmDialog({
+    title: request.source === 'user' ? 'להפעיל מחדש את שרת Sol?' : 'הסוכן מבקש ' + action + ' את שרת Sol',
+    body: [conversation?.title || request.owner, request.reason, 'שיחות ומשימות פעילות ייעצרו.'].filter(Boolean).join('\n'),
+    confirmLabel: restart ? 'הפעל מחדש' : 'כבה את השרת', danger: true, trusted: true,
+  });
+  if (approved) await flush();
+  try {
+    const r = await fetch('/api/server-lifecycle/decision', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId: request.requestId, approvalToken: request.approvalToken, approved }),
+    });
+    if (!r.ok && approved) toast('הבקשה פגה או כבר נענתה', true);
+    else if (approved) {
+      if (restart) waitForSolRestart((await r.json()).boot);
+      toast(restart ? 'השרת מופעל מחדש' : 'השרת נכבה');
+    }
+  } catch {
+    if (approved) toast('לא ניתן להעביר את האישור לשרת', true);
+  }
+}
+
 // ---------- מתג ההתרעות ----------
 $('notifyOn').onchange = (e) => { store.settings.notify = e.target.checked; save(); renderNotifyRow(); };
 $('notifyActionsOn').onchange = (e) => { store.settings.notifyActions = e.target.checked; save(); renderNotifyRow(); };
@@ -5235,6 +5665,7 @@ function onLocalDockChange() {
   syncModelDock();
   save();
 }
+if ($('mcpPick')) $('mcpPick').addEventListener('click', openMcpPick);
 const localTempEl = $('localTemp');
 const localMaxEl = $('localMaxTokens');
 if (localTempEl) localTempEl.addEventListener('change', onLocalDockChange);
@@ -5315,6 +5746,7 @@ const drawerMode = isNarrow;
 function closeDrawer() {
   if (!drawerMode()) return;
   document.querySelector('.app').classList.remove('side-open');
+  syncSideA11y();   // לפני ה-focus: ‎main‎ עוד inert והפוקוס לא היה נוחת
   const t = $('sideToggle');
   if (t) try { t.focus(); } catch {}
 }
@@ -5323,7 +5755,49 @@ function toggleSide() {
   if (drawerMode()) {
     const open = app.classList.toggle('side-open');
     if (open) closeModelDock({ restoreFocus: false });
-  } else app.classList.toggle('side-collapsed');
+    syncSideA11y();
+    // פתיחה: הפוקוס עובר לתוך המגירה (אחרת Tab המשיך מאחורי העמעום)
+    if (open) { const f = $('newChat'); if (f) try { f.focus(); } catch {} }
+    else { const t = $('sideToggle'); if (t) try { t.focus(); } catch {} }
+  } else {
+    app.classList.toggle('side-collapsed');
+    syncSideA11y();
+  }
+}
+/* מצב הנגישות של הסרגל נגזר ממצב אחד: מגירה (טלפון) או עמודה (מחשב).
+   סרגל סגור/מכווץ מקבל ‎inert‎ — אחרת שנים-עשר פקדים בלתי נראים נשארו במסלול
+   ה-Tab; מגירה פתוחה הופכת את ‎main‎ ל-inert. ‎aria-expanded‎ על הכפתור אומר
+   לקורא מסך מה הלחיצה עושה. פס הסמלים (side-rail) נשאר חי. */
+function syncSideA11y() {
+  const app = document.querySelector('.app'), side = $('sidebar'), main = document.querySelector('.main'), tg = $('sideToggle');
+  if (!app || !side) return;
+  const narrow = drawerMode();
+  const collapsed = app.classList.contains('side-collapsed');
+  const rail = !narrow && collapsed && app.classList.contains('side-rail');
+  const open = narrow ? app.classList.contains('side-open') : (!collapsed || rail);
+  if (tg) tg.setAttribute('aria-expanded', String(narrow ? open : !collapsed));
+  side.inert = narrow ? !open : (collapsed && !rail);
+  if (main) main.inert = narrow && open;
+}
+matchMedia(NARROW_MQ).addEventListener('change', syncSideA11y);
+new MutationObserver(syncSideA11y).observe(document.querySelector('.app'), { attributes: true, attributeFilter: ['class'] });
+syncSideA11y();
+
+/* פס סמלים ל-56px במקום רוחב אפס — opt-in, מתחלף מלוח הפקודות. ללא תיוג
+   ‎title‎ הסמל לבדו אינו אומר כלום, ולכן כל שורת ניווט מקבלת שם. */
+function applySideRail() {
+  const app = document.querySelector('.app');
+  app.classList.toggle('side-rail', !!(store.settings && store.settings.sideRail));
+  document.querySelectorAll('.side-nav .nav-row').forEach((b) => {
+    if (!b.title) { const t = b.querySelector('span:not(.nav-ic)'); if (t) b.title = t.textContent.trim(); }
+  });
+  syncSideA11y();
+}
+function toggleSideRail() {
+  store.settings.sideRail = !store.settings.sideRail;
+  save();
+  applySideRail();
+  toast(store.settings.sideRail ? 'כשהסרגל מכווץ יישאר פס סמלים' : 'כשהסרגל מכווץ הוא יוסתר לגמרי');
 }
 $('sideToggle').onclick = toggleSide;
 $('sideCollapse').onclick = toggleSide;
@@ -5375,7 +5849,7 @@ $('sideBackdrop').onclick = () => closeDrawer();
     // המעבר וה-transform מוחזרים ל-CSS באותו חישוב סגנון, כך שהאנימציה
     // ממשיכה מהמקום שהאצבע עזבה בו במקום לקפוץ אחורה ואז לצאת
     side.style.transition = '';
-    if (dx > width * CLOSE_RATIO || velocity > CLOSE_VELOCITY) app.classList.remove('side-open');
+    if (dx > width * CLOSE_RATIO || velocity > CLOSE_VELOCITY) { app.classList.remove('side-open'); syncSideA11y(); }
     side.style.transform = '';
     swallowClick = dx > 8;       // גרירה שהתחילה על שורת שיחה לא תפתח אותה
     axis = null;
@@ -5413,6 +5887,7 @@ function sideWidthFromPointer(clientX) {
 }
 function applySideWidth(px) {
   document.querySelector('.app').style.setProperty('--side-w', px + 'px');
+  const h = $('sideResizer'); if (h) h.setAttribute('aria-valuenow', String(px));
 }
 function initSideResize() {
   const app = document.querySelector('.app');
@@ -5453,6 +5928,26 @@ function initSideResize() {
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
   });
+  // מקלדת: ‎window splitter‎ של WAI-ARIA. ב-RTL הסרגל מימין, כלומר חץ שמאלה מרחיב.
+  handle.addEventListener('keydown', (e) => {
+    if (isNarrow() || app.classList.contains('side-collapsed')) return;
+    const cur = parseInt(getComputedStyle(app).getPropertyValue('--side-w'), 10) || SIDE_DEFAULT;
+    const rtl = getComputedStyle(document.documentElement).direction === 'rtl';
+    const step = e.shiftKey ? 40 : 16;
+    let w = null;
+    if (e.key === 'ArrowLeft') w = cur + (rtl ? step : -step);
+    else if (e.key === 'ArrowRight') w = cur + (rtl ? -step : step);
+    else if (e.key === 'Home') w = SIDE_MIN;
+    else if (e.key === 'End') w = SIDE_MAX;
+    else if (e.key === 'Enter') w = SIDE_DEFAULT;
+    if (w == null) return;
+    e.preventDefault();
+    w = Math.min(SIDE_MAX, Math.max(SIDE_MIN, w));
+    applySideWidth(w);
+    store.settings.sideWidth = w;
+    save();
+  });
+  applySideRail();
   // דאבל־קליק על הידית — איפוס לרוחב ברירת המחדל
   handle.addEventListener('dblclick', () => {
     applySideWidth(SIDE_DEFAULT);
@@ -5465,7 +5960,7 @@ function initSideResize() {
 $('usageOpen').onclick = (e) => { e.stopPropagation(); toggleUsageModal(); };
 $('usageSrcToggle').onclick = (e) => {
   e.stopPropagation();
-  setUsageSource(usageSource() === 'claude' ? 'cursor' : 'claude');
+  setUsageSource(nextUsageSource());
 };
 $('usageModalClose').onclick = () => setUsageModalOpen(false);
 $('usageModal').addEventListener('click', (e) => { if (e.target === $('usageModal')) setUsageModalOpen(false); });
@@ -5532,7 +6027,9 @@ function attRecord(a) {
     kind: a && a.kind === 'disk' ? 'disk' : 'temp',
     name: (a && a.name) || rec.name || 'תמונה',
     path: (a && a.path) || '',
-    media: (a && a.media) || rec.media || 'image/png',
+    media: (a && a.media) || rec.media || (isFileAtt(a) ? '' : 'image/png'),
+    ...(isFileAtt(a) ? { file: true } : {}),
+    ...(a && a.size ? { size: a.size } : {}),
     ...(rec.id ? { id: rec.id } : {}),
     ...(rec.url ? { url: rec.url } : {}),
     ...(rec.data ? { data: rec.data } : {}),
@@ -5555,7 +6052,20 @@ function renderImageButton(src, name) {
   im.alt = name || 'תמונה';
   im.draggable = false;
   btn.appendChild(im);
-  btn.onclick = () => openLightbox(src, im.alt);
+  btn.onclick = () => openLightbox(src, im.alt, src, name);
+  im.onerror = () => {
+    // TIFF/HEIC: העותק קיים, הדפדפן פשוט לא יודע לצייר אותו. אחרת — הקובץ נמחק.
+    const odd = /\.(tiff?|heic|heif)(?:$|\?)/i.test(src);
+    btn.classList.add('gone');
+    btn.onclick = null;
+    btn.disabled = !odd;
+    btn.replaceChildren(el('span', 'img-gone', odd ? 'אין תצוגה לסוג הזה בדפדפן' : 'התמונה כבר לא זמינה'));
+    if (odd) {
+      const a = el('a', 'img-gone-dl', 'הורדה');
+      a.href = src; a.setAttribute('download', name || '');
+      btn.appendChild(a);
+    }
+  };
   return btn;
 }
 function renderImageGallery(images) {
@@ -5595,7 +6105,7 @@ function bindZoom(img) {
     openLightbox(img.currentSrc || img.src, img.alt || 'תמונה');
   });
 }
-function openLightbox(src, alt) {
+function openLightbox(src, alt, dlHref, dlName) {
   if (!src) return;
   let lb = $('lightbox');
   if (!lb) {
@@ -5604,12 +6114,20 @@ function openLightbox(src, alt) {
     lb.setAttribute('role', 'dialog');
     lb.setAttribute('aria-modal', 'true');
     lb.setAttribute('aria-label', 'תצוגת תמונה');
-    const x = el('button', 'lb-x', '×');
+    const x = el('button', 'lb-x');
+    x.innerHTML = ICON_X;
     x.type = 'button';
     x.setAttribute('aria-label', 'סגור');
     x.onclick = (e) => { e.stopPropagation(); closeLightbox(); };
     const im = el('img');
+    // הורדה מתוך התצוגה המוגדלת: עותק התמונה שבשרת, בשם המקורי כשידוע
+    const dl = el('a', 'lb-dl');
+    dl.innerHTML = ICON_DOWNLOAD;
+    dl.title = 'הורדה';
+    dl.setAttribute('aria-label', 'הורדת התמונה');
+    dl.addEventListener('click', (e) => e.stopPropagation());
     lb.appendChild(x);
+    lb.appendChild(dl);
     lb.appendChild(im);
     lb.addEventListener('click', (e) => { if (e.target === lb) closeLightbox(); });
     document.body.appendChild(lb);
@@ -5617,6 +6135,12 @@ function openLightbox(src, alt) {
   const im = lb.querySelector('img');
   im.src = src;
   im.alt = alt || 'תמונה';
+  const dl = lb.querySelector('.lb-dl');
+  if (dl) {
+    dl.href = dlHref || src;
+    const base = String(dlName || alt || 'image').replace(/[\\/:*?"<>|]+/g, '_');
+    dl.setAttribute('download', base);
+  }
   lb.classList.remove('hidden');
   const x = lb.querySelector('.lb-x');
   if (x) try { x.focus(); } catch {}
@@ -5633,9 +6157,203 @@ function lightboxOpen() {
   return !!(lb && !lb.classList.contains('hidden'));
 }
 
+/* ==========================================================================
+   קבצים שהמודל מסר
+   --------------------------------------------------------------------------
+   המודל כותב ‎<sol-file path="…" />‎ בתשובה; השרת מעתיק את הקובץ למאגר
+   ומשדר ‎sol_file‎ (ראו lib/outfiles.js). כאן: התג עצמו מוסתר מהטקסט, וכל
+   קובץ מצויר ככרטיס עם תצוגה מקדימה והורדה. הקובץ מוגש רק מהעותק שבשרת —
+   ‎/api/outfile/:id‎ — ולכן הכרטיס שורד רענון, הפעלה מחדש ומחיקת המקור.
+   ========================================================================== */
+// הביטוי בתוך הפונקציה ולא כקבוע: renderMd (למעלה בקובץ) קורא לה, וקבוע
+// שמוגדר כאן היה עדיין ב-TDZ אם רינדור כלשהו קורה לפני שהשורה הזו רצה.
+function stripSolFile(t) {
+  const s = String(t == null ? '' : t);
+  return s.includes('<sol-file') ? s.replace(/<sol-file\b[^<>]*?\/?>(?:\s*<\/sol-file>)?/gi, '') : s;
+}
+const ICON_DOWNLOAD = '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10.5"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>';
+const outFileUrl = (id, dl) => '/api/outfile/' + encodeURIComponent(id) + (dl ? '?dl=1' : '');
+function fileExtLabel(name, mime) {
+  const m = /\.([a-z0-9]{1,8})$/i.exec(String(name || ''));
+  if (m) return m[1].toUpperCase();
+  if (mime) return String(mime).split('/').pop().toUpperCase().slice(0, 8);
+  return 'קובץ';
+}
+function fileKindOf(f) {
+  if (f && f.kind) return f.kind;
+  const m = String((f && f.mime) || '');
+  if (m.startsWith('image/')) return 'image';
+  if (m === 'application/pdf') return 'pdf';
+  if (m === 'text/html') return 'html';
+  if (m.startsWith('audio/')) return 'audio';
+  if (m.startsWith('video/')) return 'video';
+  if (m.startsWith('text/') || m === 'application/json' || m === 'application/xml') return 'text';
+  return 'none';
+}
+function fileRecord(f) {
+  if (!f || typeof f !== 'object') return null;
+  const rec = { type: 'file', name: String(f.name || 'קובץ').slice(0, 180) };
+  if (typeof f.id === 'string' && /^f[a-z0-9]{16}$/.test(f.id)) rec.id = f.id;
+  if (Number.isFinite(f.size)) rec.size = f.size;
+  if (f.mime) rec.mime = String(f.mime).slice(0, 120);
+  if (f.kind) rec.kind = String(f.kind);
+  if (!rec.id) { rec.error = String(f.error || 'הקובץ לא נמסר').slice(0, 200); if (f.path) rec.path = String(f.path).slice(0, 500); }
+  return rec;
+}
+function addFileBlock(f) {
+  const rec = fileRecord(f);
+  if (!rec || !ensureLive()) return;
+  if (rec.id && (live.msgObj.blocks || []).some((x) => x && x.type === 'file' && x.id === rec.id)) return;
+  live.msgObj.blocks.push(rec);
+  if (live.contentEl && document.body.contains(live.contentEl)) {
+    live.contentEl.appendChild(renderFileCard(rec));
+    autoScroll();
+  }
+  persist();
+}
+function renderFileCard(f) {
+  const card = el('div', 'file-card' + (f.id ? '' : ' err'));
+  const kind = fileKindOf(f);
+  const icon = el('span', 'fc-icon');
+  if (f.id && kind === 'image') {
+    const im = el('img');
+    im.src = outFileUrl(f.id);
+    im.alt = f.name;
+    im.loading = 'lazy';
+    im.onerror = () => { icon.innerHTML = ICON_FILE; };
+    icon.appendChild(im);
+  } else icon.innerHTML = ICON_FILE;
+  const info = el('span', 'fc-info');
+  const name = el('span', 'fc-name', f.name || 'קובץ');
+  name.dir = 'auto';
+  info.appendChild(name);
+  const meta = f.id
+    ? [fileExtLabel(f.name, f.mime), f.size != null ? fmtBytes(f.size) : ''].filter(Boolean).join(' · ')
+    : (f.error || 'הקובץ לא נמסר') + (f.path ? ' · ' + f.path : '');
+  info.appendChild(el('span', 'fc-meta', meta));
+  const main = el(f.id && kind !== 'none' ? 'button' : 'div', 'fc-main');
+  if (main.tagName === 'BUTTON') {
+    main.type = 'button';
+    main.title = 'תצוגה מקדימה';
+    main.setAttribute('aria-label', 'תצוגה מקדימה של ' + (f.name || 'קובץ'));
+    main.onclick = () => openFileViewer(f);
+  }
+  main.appendChild(icon);
+  main.appendChild(info);
+  card.appendChild(main);
+  if (f.id) {
+    const acts = el('span', 'fc-actions');
+    if (kind !== 'none') {
+      const pv = el('button', 'fc-btn', 'תצוגה');
+      pv.type = 'button';
+      pv.onclick = () => openFileViewer(f);
+      acts.appendChild(pv);
+    }
+    const dl = el('a', 'fc-btn fc-dl');
+    dl.href = outFileUrl(f.id, true);
+    dl.setAttribute('download', f.name || '');
+    dl.title = 'הורדה';
+    dl.setAttribute('aria-label', 'הורדת ' + (f.name || 'הקובץ'));
+    dl.innerHTML = ICON_DOWNLOAD + '<span>הורדה</span>';
+    acts.appendChild(dl);
+    card.appendChild(acts);
+  }
+  return card;
+}
+const TEXT_PREVIEW_MAX = 1024 * 1024;
+function openFileViewer(f) {
+  if (!f || !f.id) return;
+  const kind = fileKindOf(f);
+  if (kind === 'image') { openLightbox(outFileUrl(f.id), f.name, outFileUrl(f.id, true), f.name); return; }
+  let fv = $('fileViewer');
+  if (!fv) {
+    fv = el('div', 'fviewer hidden');
+    fv.id = 'fileViewer';
+    fv.setAttribute('role', 'dialog');
+    fv.setAttribute('aria-modal', 'true');
+    fv.setAttribute('aria-label', 'תצוגת קובץ');
+    fv.innerHTML = '<div class="fv-panel"><div class="fv-head"><span class="fv-title"><span class="fv-name" dir="auto"></span><span class="fv-meta"></span></span>'
+      + '<a class="fc-btn fv-open" target="_blank" rel="noopener">פתח בלשונית</a>'
+      + '<a class="fc-btn fv-dl">' + ICON_DOWNLOAD + '<span>הורדה</span></a>'
+      + '<button type="button" class="fv-x" aria-label="סגור">' + ICON_X + '</button></div><div class="fv-body"></div></div>';
+    fv.querySelector('.fv-x').onclick = (e) => { e.stopPropagation(); closeFileViewer(); };
+    fv.addEventListener('click', (e) => { if (e.target === fv) closeFileViewer(); });
+    document.body.appendChild(fv);
+  }
+  fv.querySelector('.fv-name').textContent = f.name || 'קובץ';
+  fv.querySelector('.fv-meta').textContent = [fileExtLabel(f.name, f.mime), f.size != null ? fmtBytes(f.size) : ''].filter(Boolean).join(' · ');
+  const dl = fv.querySelector('.fv-dl');
+  dl.href = outFileUrl(f.id, true);
+  dl.setAttribute('download', f.name || '');
+  fv.querySelector('.fv-open').href = outFileUrl(f.id);
+  const body = fv.querySelector('.fv-body');
+  body.innerHTML = '';
+  body.className = 'fv-body fv-' + kind;
+  const src = outFileUrl(f.id);
+  if (kind === 'pdf') {
+    const fr = el('iframe', 'fv-frame');
+    fr.src = src;
+    fr.title = f.name || 'PDF';
+    body.appendChild(fr);
+  } else if (kind === 'html') {
+    // מוצא אטום: סקריפטים רצים, אבל לא כ-Sol — בלי עוגיות, בלי API, בלי DOM של הממשק
+    const fr = el('iframe', 'fv-frame');
+    fr.setAttribute('sandbox', 'allow-scripts');
+    fr.setAttribute('referrerpolicy', 'no-referrer');
+    fr.src = src;
+    fr.title = f.name || 'HTML';
+    body.appendChild(fr);
+  } else if (kind === 'audio' || kind === 'video') {
+    const m = el(kind);
+    m.controls = true;
+    m.preload = 'metadata';
+    m.src = src;
+    body.appendChild(m);
+  } else if (kind === 'text') {
+    if (f.size > TEXT_PREVIEW_MAX) {
+      body.appendChild(el('p', 'fv-note', 'הקובץ גדול מדי לתצוגה כאן — אפשר להוריד אותו או לפתוח בלשונית.'));
+    } else {
+      const wait = el('p', 'fv-note', 'טוען…');
+      body.appendChild(wait);
+      fetch(src, { credentials: 'same-origin' }).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((t) => {
+        if (!fv.isConnected || body.dataset.fid !== f.id) return;
+        body.innerHTML = '';
+        const ext = (/\.([a-z0-9]+)$/i.exec(f.name || '') || [])[1] || '';
+        if (/^(md|markdown)$/i.test(ext)) {
+          const md = el('div', 'md fv-md'); md.dir = 'auto';
+          md.innerHTML = renderMd(t); body.appendChild(md); enhance(md);
+        } else {
+          const pre = el('pre', 'fv-pre'); const code = el('code');
+          code.textContent = t;
+          const lang = ext.toLowerCase();
+          try { if (lang && window.hljs && hljs.getLanguage(lang) && t.length < 300000) { code.className = 'language-' + lang; hljs.highlightElement(code); } } catch {}
+          pre.appendChild(code); body.appendChild(pre);
+        }
+      }).catch(() => { wait.textContent = 'הקובץ כבר לא זמין'; });
+    }
+  } else {
+    body.appendChild(el('p', 'fv-note', 'אין תצוגה מקדימה לסוג הזה — אפשר להוריד אותו.'));
+  }
+  body.dataset.fid = f.id;
+  fv.classList.remove('hidden');
+  try { fv.querySelector('.fv-x').focus(); } catch {}
+}
+function closeFileViewer() {
+  const fv = $('fileViewer');
+  if (!fv) return;
+  fv.classList.add('hidden');
+  const body = fv.querySelector('.fv-body');
+  if (body) { body.innerHTML = ''; delete body.dataset.fid; }   // עוצר נגן/iframe שרץ ברקע
+}
+function fileViewerOpen() {
+  const fv = $('fileViewer');
+  return !!(fv && !fv.classList.contains('hidden'));
+}
+
 function renderMsgAtts(atts) {
   const box = el('div', 'msg-imgs');
   for (const a of atts) {
+    if (isFileAtt(a)) { box.appendChild(renderLegacyAtt(a)); continue; }
     const src = imageSrc(a);
     if (src) box.appendChild(renderImageButton(src, a.name || 'תמונה'));
     else box.appendChild(renderLegacyAtt(a));
@@ -5645,9 +6363,9 @@ function renderMsgAtts(atts) {
 function renderLegacyAtt(a) {
   const chip = el('div', 'm-att');
   const thumb = el('div', 'thumb');
-  thumb.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="13" rx="2"/><circle cx="9" cy="10.5" r="1.6"/><path d="M5.5 16.5l4-4 2.5 2.5 2.2-2.2 4.3 3.7"/></svg>';
+  thumb.innerHTML = isFileAtt(a) ? ICON_FILE : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="13" rx="2"/><circle cx="9" cy="10.5" r="1.6"/><path d="M5.5 16.5l4-4 2.5 2.5 2.2-2.2 4.3 3.7"/></svg>';
   const info = el('div', 'ma-info');
-  info.appendChild(el('div', 'ma-name', a.name));
+  info.appendChild(el('div', 'ma-name', a.name + (a.size ? ' · ' + fmtBytes(a.size) : '')));
   info.appendChild(el('div', 'ma-path ' + (a.kind === 'disk' ? 'disk' : 'temp'), a.path));
   chip.appendChild(thumb); chip.appendChild(info);
   return chip;
@@ -5656,12 +6374,8 @@ function readAsDataURL(file) {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
 }
 async function addAttachment(file, forceTemp, quiet) {
-  if (!file || !(file.type || '').startsWith('image/')) {
-    if (!quiet && file && (file.type || file.name)) {
-      toast('ניתן לצרף תמונות בלבד — קבצים אחרים לא נתמכים', true);
-    }
-    return false;
-  }
+  if (!file) return false;
+  if (!(file.type || '').startsWith('image/')) return addFileAttachment(file, forceTemp, quiet);
   if (file.size > MAX_IMAGE_BYTES) {
     toast('התמונה גדולה מדי (מקסימום 30MB)', true);
     return false;
@@ -5674,6 +6388,7 @@ async function addAttachment(file, forceTemp, quiet) {
 }
 /** העלאה / קריאת base64 לצירוף קיים — משמש גם לניסיון חוזר אחרי כשל. */
 async function uploadAttachment(att) {
+  if (att.fileKind != null) return uploadFileAttachment(att);
   const file = att.file;
   if (!file) { att.status = 'err'; renderAttStrip(); return; }
   att.status = 'up';
@@ -5705,6 +6420,171 @@ async function uploadAttachment(att) {
   renderAttStrip();
 }
 
+// ---------- צירוף קבצים (לא תמונות) ----------
+// קובץ טקסט קטן נקרא בדפדפן ונכנס לגוף ההודעה כבלוק מתוחם — עובד עם כל ספק
+// (Claude / Cursor / Codex / OpenAI) כי זה רק טקסט, ולא נכתב לדיסק.
+// קובץ בינארי (או טקסט גדול) נשמר ב-/api/upload, ונתיבו נכנס להודעה כדי
+// שהסוכן יקרא אותו בכלים שלו. שרת שעוד לא הופעל מחדש דוחה אותו ('not image').
+function isFileAtt(a) {
+  if (!a) return false;
+  if (a.fileKind != null || a.file === true) return true;
+  if (a.media) return !String(a.media).startsWith('image/');
+  return !a.id && !a.url && !a.data && !!a.name && !IMAGE_NAME_RE.test(a.name) && /\.[\w]+$/.test(a.name);
+}
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+async function readTextIfText(file) {
+  if (!file || file.size > MAX_INLINE_FILE_BYTES) return null;
+  if (BINARY_MIME_RE.test(file.type || '')) return null;
+  try {
+    const u8 = new Uint8Array(await file.arrayBuffer());
+    if (u8.includes(0)) return null;
+    const txt = new TextDecoder('utf-8', { fatal: true }).decode(u8);
+    // יותר מדי תווי בקרה = כנראה בינארי שבמקרה עבר פענוח
+    let ctl = 0;
+    for (let i = 0; i < Math.min(txt.length, 8192); i++) { const c = txt.charCodeAt(i); if (c < 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12) ctl++; }
+    if (ctl > 8) return null;
+    return txt.replace(/^\uFEFF/, '');
+  } catch { return null; }
+}
+function inlineFileBlock(name, content) {
+  let run = 0, cur = 0;
+  for (const ch of content) { if (ch === '`') { cur++; if (cur > run) run = cur; } else cur = 0; }
+  const fence = '`'.repeat(Math.max(3, run + 1));
+  const ext = ((String(name).match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
+  return FILE_MARK + String(name).replace(/\n/g, ' ') + '\n' + fence + ext + '\n' + content.replace(/\n$/, '') + '\n' + fence;
+}
+function binaryFileLine(a) {
+  return FILE_MARK + a.path + ' (' + (a.name || 'קובץ') + (a.size ? ' · ' + fmtBytes(a.size) : '') + ')';
+}
+/** מפרק טקסט של הודעה לקטעי טקסט ולקבצים שהוטמעו בו. */
+function splitInlineFiles(text) {
+  const out = [];
+  text = String(text || '');
+  let pos = 0, m;
+  INLINE_FILE_RE.lastIndex = 0;
+  while ((m = INLINE_FILE_RE.exec(text))) {
+    if (m.index > pos) out.push({ t: 'text', s: text.slice(pos, m.index) });
+    out.push({ t: 'file', name: m[1], content: m[3] });
+    pos = m.index + m[0].length;
+  }
+  if (pos < text.length) out.push({ t: 'text', s: text.slice(pos) });
+  return out;
+}
+/** שורות «📎 קובץ מצורף: <נתיב>» של קבצים שיש להם כבר צ'יפ — לא מציגים פעמיים. */
+function stripBinaryLines(s, atts) {
+  const paths = (atts || []).filter((a) => a && a.path && isFileAtt(a)).map((a) => FILE_MARK + a.path);
+  if (!paths.length) return s;
+  return s.split('\n').filter((ln) => !paths.some((p) => ln.startsWith(p))).join('\n');
+}
+/** גוף בועת משתמש: טקסט רגיל + קבצי טקסט מוטמעים כבלוק מתקפל. */
+function appendUserText(parent, text, atts) {
+  if (!text || text.indexOf(FILE_MARK) < 0) return appendBidiText(parent, text);
+  for (const seg of splitInlineFiles(text)) {
+    if (seg.t === 'text') {
+      const s = stripBinaryLines(seg.s, atts).replace(/^\n+|\n+$/g, '');
+      if (s) appendBidiText(parent.appendChild(el('div', 'u-text')), s);
+      continue;
+    }
+    const d = el('details', 'm-file');
+    const sum = el('summary');
+    const ic = el('span', 'mf-ic'); ic.innerHTML = ICON_FILE;
+    sum.appendChild(ic);
+    sum.appendChild(el('span', 'mf-name', seg.name));
+    sum.appendChild(el('span', 'mf-size', fmtBytes(new Blob([seg.content]).size)));
+    d.appendChild(sum);
+    const pre = el('pre'); const code = el('code'); code.textContent = seg.content; pre.appendChild(code);
+    d.appendChild(pre);
+    parent.appendChild(d);
+  }
+  return parent;
+}
+/** מה שיוצא בפועל: טקסט + קבצי טקסט מוטמעים + נתיבי קבצים בינאריים. */
+function buildOutgoing(text, atts) {
+  const parts = [];
+  for (const a of atts) {
+    if (a.fileKind === 'text') parts.push(inlineFileBlock(a.name, a.text || ''));
+    else if (a.fileKind === 'bin' && a.path) parts.push(binaryFileLine(a));
+  }
+  const sent = atts.filter((a) => a.fileKind !== 'text');
+  return {
+    text: [text, ...parts].filter(Boolean).join('\n\n'),
+    sent,
+    wire: sent.map(attWire),
+    images: sent.filter((a) => a.fileKind == null && a.data).map((a) => ({ media_type: a.media, data: a.data })),
+  };
+}
+/** הפרדת קבצי טקסט מוטמעים מפרומפט שמוחזר לתיבה («נסה שוב»). */
+function extractInlineFiles(text, atts) {
+  const files = [];
+  let rest = '';
+  for (const seg of splitInlineFiles(text)) {
+    if (seg.t === 'file') files.push(seg);
+    else rest += seg.s;
+  }
+  return { text: stripBinaryLines(rest, atts).replace(/\n{3,}/g, '\n\n').trim(), files };
+}
+function dropFileAtt(att, msg) {
+  att.status = 'gone';
+  pendingAtts = pendingAtts.filter((x) => x !== att);
+  renderAttStrip();
+  if (msg) toast(msg, true);
+}
+async function addFileAttachment(file, forceTemp, quiet) {
+  if (file.size > MAX_FILE_BYTES) { toast('הקובץ גדול מדי (מקסימום 20MB)', true); return false; }
+  const att = { name: file.name || 'קובץ', url: '', kind: 'temp', path: '', status: 'up', data: '', media: file.type || 'application/octet-stream', file, size: file.size, fileKind: '', forceTemp: !!forceTemp, quiet: !!quiet };
+  pendingAtts.push(att); renderAttStrip();
+  att.ready = uploadFileAttachment(att);
+  return true;
+}
+async function uploadFileAttachment(att) {
+  const file = att.file;
+  if (!file) { att.status = 'err'; renderAttStrip(); return; }
+  att.status = 'up';
+  renderAttStrip();
+  try {
+    const txt = await readTextIfText(file);
+    if (txt != null) {
+      att.fileKind = 'text'; att.text = txt; att.kind = 'temp';
+      att.path = 'בתוך ההודעה';
+      att.status = 'ready';
+      renderAttStrip();
+      return;
+    }
+    if (isAnon(activeConv())) {
+      dropFileAtt(att, 'בצ׳אט אנונימי אפשר לצרף רק קבצי טקסט (עד 200KB) — לא נכתב דבר לדיסק');
+      return;
+    }
+    if (!att.forceTemp && file.path) {
+      att.fileKind = 'bin'; att.kind = 'disk'; att.path = file.path; att.status = 'ready';
+      renderAttStrip();
+      return;
+    }
+    const dataUrl = await readAsDataURL(file);
+    let r, j = null;
+    try {
+      r = await fetch('/api/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: att.name, dataUrl, file: true }) });
+      try { j = await r.json(); } catch {}
+    } catch { att.status = 'err'; toast('העלאת הקובץ נכשלה — לחץ על הצ׳יפ לניסיון חוזר', true); renderAttStrip(); return; }
+    if (j && j.ok && j.path) {
+      att.fileKind = 'bin'; att.kind = 'temp'; att.path = j.path; att.name = j.name || att.name; att.status = 'ready';
+    } else if (r && r.status === 400 && j && j.error === 'not image') {
+      dropFileAtt(att, 'קבצים בינאריים ייתמכו אחרי הפעלה מחדש של השרת — כרגע אפשר לצרף קבצי טקסט ותמונות');
+      return;
+    } else if (r && r.status === 413) {
+      dropFileAtt(att, 'הקובץ גדול מדי להעלאה');
+      return;
+    } else {
+      att.status = 'err'; toast('העלאת הקובץ נכשלה — לחץ על הצ׳יפ לניסיון חוזר', true);
+    }
+  } catch { att.status = 'err'; toast('קריאת הקובץ נכשלה — לחץ על הצ׳יפ לניסיון חוזר', true); }
+  renderAttStrip();
+}
+
 /** מפתח זהות לצירוף שמור — מונע כפילות כשלוחצים «נסה שוב» פעמיים. */
 function attKey(r) {
   return r ? (r.id ? 'm:' + r.id : r.path ? 'p:' + r.path : 'n:' + (r.name || '')) : '';
@@ -5720,16 +6600,33 @@ async function restoreMsgAtts(atts) {
     if (!r) continue;
     const key = attKey(r);
     if (pendingAtts.some((a) => a.srcKey === key)) continue;
+    if (isFileAtt(r)) {
+      // קובץ בינארי: הנתיב בדיסק הוא כל מה שהסוכן צריך (עותק temp שורד 6 שעות)
+      if (r.path && r.path.startsWith('/')) {
+        pendingAtts.push({ srcKey: key, name: r.name || 'קובץ', status: 'ready', kind: r.kind || 'temp', path: r.path, url: '', data: '', media: r.media || '', size: r.size || 0, fileKind: 'bin' });
+        renderAttStrip();
+      } else missing.push(r.name || 'קובץ');
+      continue;
+    }
     // שומר מקום סינכרוני — לחיצה כפולה מהירה לא תוסיף פעמיים
     const hold = { srcKey: key, name: r.name || 'תמונה', status: 'up', kind: r.kind || 'temp', path: r.path || '', url: '', data: '', media: r.media || 'image/png' };
     pendingAtts.push(hold); renderAttStrip();
     let blob = null;
     const srcs = [];
     if (r.id) srcs.push('/api/media/' + encodeURIComponent(r.id));
-    if (r.data) srcs.push('data:' + (r.media || 'image/png') + ';base64,' + r.data);
     if (r.url) srcs.push(r.url);
     for (const u of srcs) {
       try { const res = await fetch(u); if (res.ok) { blob = await res.blob(); if (blob.size) break; blob = null; } } catch {}
+    }
+    // base64 מפוענח כאן ולא דרך fetch('data:…'): מדיניות ה-CSP של השרת
+    // (connect-src 'self') חוסמת fetch ל-data:, וזה העותק היחיד כשהקובץ נמחק.
+    if (!blob && r.data) {
+      try {
+        const bin = atob(r.data); const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        const b = new Blob([u8], { type: r.media || 'image/png' });
+        if (b.size) blob = b;
+      } catch {}
     }
     pendingAtts = pendingAtts.filter((a) => a !== hold);
     if (!blob) { missing.push(r.name || 'תמונה'); renderAttStrip(); continue; }
@@ -5750,26 +6647,33 @@ function renderAttStrip() {
   for (const a of pendingAtts) {
     const chip = el('div', 'att-chip' + (a.status === 'err' ? ' err' : ''));
     const thumb = el('div', 'thumb');
-    if (a.url) { const im = el('img'); im.src = a.url; im.alt = a.name || 'תמונה'; thumb.appendChild(im); }
+    if (isFileAtt(a)) thumb.innerHTML = ICON_FILE;
+    else if (a.url) { const im = el('img'); im.src = a.url; im.alt = a.name || 'תמונה'; thumb.appendChild(im); }
     else thumb.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="13" rx="2"/><circle cx="9" cy="10.5" r="1.6"/><path d="M5.5 16.5l4-4 2.5 2.5 2.2-2.2 4.3 3.7"/></svg>';
-    if (imageSrc(a)) {
+    if (!isFileAtt(a) && imageSrc(a)) {
       thumb.title = 'הצג תמונה';
       thumb.onclick = (e) => { e.stopPropagation(); openLightbox(imageSrc(a), a.name || 'תמונה'); };
+      asButton(thumb, 'הצג תמונה: ' + (a.name || 'תמונה'));
     }
     const info = el('div', 'ac-info');
-    info.appendChild(el('div', 'ac-name', a.name));
+    info.appendChild(el('div', 'ac-name', a.name + (isFileAtt(a) && a.size ? ' · ' + fmtBytes(a.size) : '')));
+    if (isFileAtt(a)) chip.classList.add('file');
     const cls = a.status === 'up' ? 'up' : a.status === 'err' ? 'err' : a.kind;
     info.appendChild(el('div', 'ac-path ' + cls,
       a.status === 'up' ? 'מעלה…'
         : a.status === 'err' ? 'העלאה נכשלה · לחץ לניסיון חוזר'
-        : a.path));
-    const rm = el('button', 'ac-rm', '×'); rm.title = 'הסר';
+        : (a.fileKind === 'text' ? 'טקסט · נשלח בתוך ההודעה' : a.path)));
+    const rm = el('button', 'ac-rm'); rm.type = 'button'; rm.innerHTML = ICON_X;
+    rm.title = 'הסר'; rm.setAttribute('aria-label', 'הסר צירוף: ' + (a.name || 'תמונה'));
     rm.onclick = (e) => { e.stopPropagation(); pendingAtts = pendingAtts.filter(x => x !== a); revokeAtt(a); renderAttStrip(); };
     chip.appendChild(thumb); chip.appendChild(info); chip.appendChild(rm);
     if (a.status === 'err' && a.file) {
       chip.title = 'לחץ לניסיון חוזר';
       chip.style.cursor = 'pointer';
       chip.onclick = () => { a.ready = uploadAttachment(a); };
+      // הצ'יפ עצמו מכיל כפתור הסרה, ולכן את תפקיד «נסה שוב» נושא אזור המידע שבו
+      // (ה-click שלו עולה לצ'יפ). כפתור בתוך אלמנט עם role=button אינו תקין.
+      asButton(info, 'העלאה נכשלה — נסה שוב: ' + (a.name || 'תמונה'));
     }
     strip.appendChild(chip);
   }
@@ -5783,7 +6687,7 @@ $('fileInput').onchange = (e) => { [...e.target.files].forEach(f => addAttachmen
 // הדבקה — תמונה מהלוח נשמרת זמנית
 $('input').addEventListener('paste', (e) => {
   const items = [...((e.clipboardData && e.clipboardData.items) || [])];
-  const imgs = items.filter(it => it.type.startsWith('image/'));
+  const imgs = items.filter(it => it.kind === 'file');
   if (!imgs.length) return;
   e.preventDefault();
   let added = 0;
@@ -6029,7 +6933,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
 });
 
 // ---------- קונפיג דינמי (נמשך מה-CLI) ----------
-let CONFIG = { models: [], permissionModes: [], cursorPermissionModes: [], cursorPrefix: 'cursor/' };
+let CONFIG = { models: [], permissionModes: [], cursorPermissionModes: [], cursorPrefix: 'cursor/', codexPrefix: 'codex/', agyPrefix: 'agy/' };
 /* ==========================================================================
    שני סוכנים, מסך אחד
    --------------------------------------------------------------------------
@@ -6041,7 +6945,9 @@ let CONFIG = { models: [], permissionModes: [], cursorPermissionModes: [], curso
    ========================================================================== */
 const isCursorModel = (id) => typeof id === 'string' && id.startsWith(CONFIG.cursorPrefix || 'cursor/');
 const isLocalModel = (id) => typeof id === 'string' && id.startsWith((CONFIG.local && CONFIG.local.prefix) || 'local/');
-const activeAgent = () => (isCursorModel($('model').value) ? 'cursor' : 'claude');
+const isCodexModel = (id) => typeof id === 'string' && id.startsWith(CONFIG.codexPrefix || 'codex/');
+const isAgyModel = (id) => typeof id === 'string' && id.startsWith(CONFIG.agyPrefix || 'agy/');
+const activeAgent = () => (isCursorModel($('model').value) ? 'cursor' : isCodexModel($('model').value) ? 'codex' : isAgyModel($('model').value) ? 'antigravity' : 'claude');
 /** מפתח הזיכרון למצב הרשאות — לכל ספק משלו, כדי ש-GOD של Claude לא יישב על מודל מקומי. */
 function permStoreKey(modelId) {
   const id = modelId == null ? $('model').value : modelId;
@@ -6049,7 +6955,7 @@ function permStoreKey(modelId) {
   if (isLocalModel(id)) return 'localPerm';
   return 'perm';
 }
-const AGENT_LABEL = { claude: 'Claude', cursor: 'Cursor' };
+const AGENT_LABEL = { claude: 'Claude', cursor: 'Cursor', codex: 'Codex', antigravity: 'Antigravity' };
 /** מזהה הסשן להמשך — רק אם הוא נוצר בידי הסוכן שעומד לרוץ עכשיו. */
 function resumeIdFor(conv) {
   if (!conv || !conv.sessionId) return null;
@@ -6099,9 +7005,331 @@ function opt(v, t) { const o = document.createElement('option'); o.value = v; o.
  * לסרוק אותה. הסדר הוא סדר המערך מהשרת — הוא זה שקובע מה ראשון — ולכן כאן
  * רק נשמרת החלוקה. המונה בכותרת מראה מראש כמה עומק יש בקבוצה.
  */
-function fillModelOptions(sel) {
+/* ==========================================================================
+   Router
+   --------------------------------------------------------------------------
+   ערך בבורר שאינו מודל: השרת מפרק את הבקשה למשימות, מריץ אותן במקביל על
+   מודלים שונים ומאחד לתשובה אחת (lib/router.js). בכל בחירה ב-Router נפתחת
+   בחירת המודל שמתכנן ומאחד, והיא נשמרת על השיחה. כאן גם הכרטיס שמציג את
+   התוכנית, מאשר ועורך אותה, ומראה את ההתקדמות של כל משימה.
+   ========================================================================== */
+const ROUTER_ID = 'router';
+const ROUTER_LIVE = new Set(['planning', 'awaiting', 'running', 'applying']);
+const ROUTER_STATE = {
+  planning: 'מתכנן…', awaiting: 'ממתין לאישור', running: 'מריץ משימות', applying: 'מחיל שינויים בקבצים', synth: 'מאחד את התוצאות',
+  direct: 'מסלול ישיר', fallback: 'חזרה למודל יחיד', cancelled: 'בוטל', failed: 'נכשל',
+};
+const ROUTER_TASK = { pending: 'ממתין', running: 'רץ…', ok: '✓ הושלם', failed: '✕ נכשל', skipped: 'דולג' };
+const ROUTER_APPLIED = { applied: 'השינויים הוחלו', conflict: 'התנגשות: השינויים נשמרו בצד', none: 'בלי שינויים בקבצים' };
+// בורר המתכנן לא יושב בעמוד: החלונית עם החיפוש נבנית מה-options שלו
+const routerSel = document.createElement('select');
+const routerModelOf = (c) => (c && c.routerModel) || (store.settings && store.settings.routerModel) || '';
+
+function openRouterPicker() {
+  routerSel.innerHTML = '';
+  routerSel.appendChild(opt('', 'מודל ברירת מחדל'));
+  fillModelOptions(routerSel);
+  keepValue(routerSel, routerModelOf(activeConv()), '');
+  openModelPicker(routerSel);
+  $('modelPickerInput').placeholder = 'Router · איזה מודל יתכנן ויאחד?';
+}
+routerSel.addEventListener('change', () => {
+  store.settings.routerModel = routerSel.value;
+  updateEfforts();   // בורר המאמץ עוקב אחרי המתכנן
+  markSettings();
+  const c = activeConv();
+  if (c) { c.routerModel = routerSel.value; if (!c.anon) markDirty(c); }
+  syncRouterLabel();
+  toast('Router יתכנן ויאחד עם ' + (routerSel.value ? modelShort(routerSel.value) : 'מודל ברירת המחדל'));
+});
+/** התווית בכפתור הבורר מראה גם את המתכנן: «Router · Opus 5.5». */
+function syncRouterLabel() {
+  const sel = $('model');
+  const o = sel && [...sel.options].find((x) => x.value === ROUTER_ID);
+  if (!o) return;
+  const pm = routerModelOf(activeConv());
+  o.textContent = 'Router · ' + (pm ? modelShort(pm) : 'ברירת מחדל');
+  if (sel._mpSync) sel._mpSync();
+}
+
+/** כל פריים נושא את מצב הריצה כולו, ולכן השלמה אחרי ניתוק פשוט מחליפה אותו. */
+function onRouterFrame(m) {
+  const r = m.run;
+  if (!r || !r.id || !ensureLive()) return;
+  const blocks = live.msgObj.blocks;
+  let b = blocks.find((x) => x && x.type === 'router' && x.id === r.id);
+  if (!b) { b = { type: 'router' }; blocks.push(b); }
+  // פריימי ההתקדמות לא נושאים את הפרומפטים (הם לא משתנים בזמן ריצה)
+  const prompts = new Map((b.tasks || []).map((t) => [t.id, t.prompt]));
+  const costAdded = !!b.costAdded;
+  for (const k of Object.keys(b)) if (k !== 'type') delete b[k];
+  Object.assign(b, r, { costAdded });
+  for (const t of (b.tasks || [])) if (t.prompt == null) t.prompt = prompts.get(t.id) || '';
+  // העלות של המתכנן והעובדים. האיחוד נספר כרגיל, ב-result של התור.
+  if (!ROUTER_LIVE.has(b.state) && !b.costAdded) {
+    b.costAdded = true;
+    const conv = turnConv();
+    if (conv) conv.cost = (conv.cost || 0) + ((b.cost && b.cost.usd) || 0);
+    updateStatusbar();
+  }
+  paintRouterCard(b);
+  persist();
+  // בלי מסירה לתהליך הראשי לא יגיע result שיסגור את התור על המסך
+  if (b.state === 'cancelled' || b.state === 'failed') abandonTurn();
+}
+
+function paintRouterCard(b) {
+  if (!live || !live.contentEl || !document.body.contains(live.contentEl)) return;
+  const old = live.contentEl.querySelector(`.router-card[data-router-id="${CSS.escape(b.id)}"]`);
+  // משימה שפתחת נשארת פתוחה גם כשהכרטיס מצויר מחדש עם ההתקדמות
+  const open = new Set(old ? [...old.querySelectorAll('.router-task[open]')].map((d) => d.dataset.task) : []);
+  const card = renderRouterCard(b, open);
+  if (old) old.replaceWith(card);
+  else { live.contentEl.insertBefore(card, live.contentEl.firstChild); autoScroll(); }
+}
+
+function renderRouterCard(b, open) {
+  const awaiting = b.state === 'awaiting' && Array.isArray(b.choices);
+  const card = el('div', 'router-card');
+  card.dataset.routerId = b.id || '';
+  card.dataset.state = b.state || '';
+  const head = el('div', 'router-head');
+  head.appendChild(el('b', null, 'Router'));
+  head.appendChild(el('span', 'router-state', ROUTER_STATE[b.state] || b.state || ''));
+  const meta = [];
+  if (b.planner) meta.push('מתכנן: ' + modelShort(b.planner));
+  if (b.state === 'direct' && b.direct) meta.push('עונה: ' + modelShort(b.direct.model) + (b.direct.effort ? ' · ' + (EFFORT_LABEL[b.direct.effort] || b.direct.effort) : ''));
+  if (b.est != null && awaiting) meta.push('הערכה ~' + fmtCost(b.est));
+  if (b.cost && (b.cost.in || b.cost.out)) meta.push(fmtTok((b.cost.in || 0) + (b.cost.out || 0)) + ' טוקנים');
+  if (b.cost && b.cost.usd) meta.push(fmtCost(b.cost.usd));
+  head.appendChild(el('span', 'router-meta', meta.join(' · ')));
+  card.appendChild(head);
+  if (b.note) card.appendChild(el('div', 'router-note', b.note));
+  for (const w of (b.warnings || [])) card.appendChild(el('div', 'router-warn', w));
+
+  if ((b.missing || []).length) {
+    const box = el('div', 'router-missing');
+    for (const q of b.missing) {
+      const row = el('label', 'router-q');
+      row.appendChild(el('span', null, q.question + (q.blocking ? ' (חובה)' : '')));
+      if (awaiting) {
+        const inp = el('input');
+        inp.type = 'text';
+        inp.dataset.q = q.id;
+        inp.placeholder = q.assumption ? 'אם לא תענה: ' + q.assumption : '';
+        row.appendChild(inp);
+      } else if (q.assumption) row.appendChild(el('span', 'router-assume', 'הנחה: ' + q.assumption));
+      box.appendChild(row);
+    }
+    card.appendChild(box);
+  }
+
+  if ((b.tasks || []).length) {
+    const list = el('div', 'router-tasks');
+    for (const t of b.tasks) list.appendChild(routerTaskRow(b, t, awaiting, open && open.has(t.id)));
+    card.appendChild(list);
+  }
+
+  if (awaiting) {
+    const acts = el('div', 'perm-actions');
+    const go = el('button', 'pbtn allow', 'הרץ את התוכנית');
+    go.type = 'button';
+    go.onclick = () => routerApprove(card, b);
+    const no = el('button', 'pbtn deny', 'בטל');
+    no.type = 'button';
+    no.onclick = () => { if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'router_cancel' })); };
+    const tbl = el('button', 'pbtn', 'טבלת מודלים');
+    tbl.type = 'button';
+    tbl.onclick = () => openRouterTable();
+    acts.append(go, no, tbl);
+    card.appendChild(acts);
+  } else if (b.state === 'awaiting') {
+    // נשמר בתמליל בזמן ההמתנה, והריצה כבר לא קיימת בשרת
+    card.appendChild(el('div', 'router-note', 'התוכנית לא אושרה'));
+  }
+  return card;
+}
+
+function routerTaskRow(b, t, awaiting, isOpen) {
+  const d = el('details', 'router-task');
+  d.dataset.task = t.id;
+  d.dataset.status = t.status || '';
+  if (isOpen || awaiting) d.open = true;
+  const sum = el('summary');
+  sum.appendChild(el('span', 'rt-status', ROUTER_TASK[t.status] || t.status || ''));
+  sum.appendChild(el('span', 'rt-title', t.title || t.id));
+  const bits = [modelShort(t.model)];
+  if (t.readOnly === false) bits.push('כותב קבצים');
+  if (t.effort) bits.push(EFFORT_LABEL[t.effort] || t.effort);
+  if (t.auto) bits.push(`${t.auto} אישורים לפי חוק`);
+  if ((t.dependsOn || []).length) bits.push('אחרי ' + t.dependsOn.join(', '));
+  if (t.usd) bits.push(fmtCost(t.usd));
+  if (t.ms && t.status !== 'pending') bits.push((t.ms / 1000).toFixed(0) + ' שנ׳');
+  sum.appendChild(el('span', 'rt-meta', bits.join(' · ')));
+  d.appendChild(sum);
+  const body = el('div', 'rt-body');
+  if (awaiting) {
+    const on = el('label', 'rt-on-wrap');
+    const cb = el('input', 'rt-on');
+    cb.type = 'checkbox';
+    cb.checked = true;
+    on.append(cb, el('span', null, 'להריץ את המשימה'));
+    const sel = el('select', 'rt-model pill');
+    sel.setAttribute('aria-label', 'מודל למשימה ' + (t.title || t.id));
+    for (const c of b.choices) sel.appendChild(opt(c.id, c.name));
+    keepValue(sel, t.model, b.choices.length ? b.choices[0].id : '');
+    const ta = el('textarea', 'rt-prompt');
+    ta.value = t.prompt || '';
+    ta.rows = 4;
+    ta.setAttribute('aria-label', 'הפרומפט של המשימה');
+    body.append(on, sel, ta);
+  } else {
+    if (t.prompt) {
+      const p = el('details', 'rt-prompt-view');
+      p.appendChild(el('summary', null, 'הפרומפט'));
+      p.appendChild(el('pre', null, t.prompt));
+      body.appendChild(p);
+    }
+    if (t.error) body.appendChild(el('div', 'router-warn', t.error));
+    if (t.applied) {
+      const a = el('div', t.applied === 'conflict' ? 'router-warn' : 'router-note', ROUTER_APPLIED[t.applied] || t.applied);
+      if ((t.changed || []).length) a.appendChild(el('code', 'rt-files', ' ' + t.changed.join(', ')));
+      if (t.patchFile) a.appendChild(el('code', 'rt-files', ' ' + t.patchFile));
+      body.appendChild(a);
+    }
+    if (t.out) {
+      const md = el('div', 'md');
+      md.innerHTML = renderMd(t.out);
+      body.appendChild(md);
+    }
+  }
+  d.appendChild(body);
+  return d;
+}
+
+function routerApprove(card, b) {
+  if (!ws || ws.readyState !== ws.OPEN) { toast('אין חיבור לשרת', true); return; }
+  const tasks = (b.tasks || []).map((t) => {
+    const row = card.querySelector(`.router-task[data-task="${CSS.escape(t.id)}"]`);
+    if (!row) return { id: t.id };
+    return {
+      id: t.id,
+      skip: !row.querySelector('.rt-on').checked,
+      model: row.querySelector('.rt-model').value,
+      prompt: row.querySelector('.rt-prompt').value,
+    };
+  });
+  const answers = {};
+  card.querySelectorAll('[data-q]').forEach((i) => { answers[i.dataset.q] = i.value; });
+  ws.send(JSON.stringify({ type: 'router_approve', cfg: { runId: b.id, rev: b.rev, tasks, answers } }));
+}
+
+/** טבלת המודל↔יכולת↔עלות שהמתכנן בוחר ממנה, והתקרות של כל ריצה. */
+async function openRouterTable() {
+  let t;
+  try {
+    const r = await fetch('/api/router/table', { cache: 'no-store' });
+    if (!r.ok) throw new Error(String(r.status));
+    t = await r.json();
+  } catch { toast('טעינת טבלת הראוטר נכשלה', true); return; }
+  const defaultOn = new Set(t.defaultOn || []);
+  const wrap = el('div', 'router-table');
+  wrap.appendChild(el('p', 'router-hint', 'המתכנן בוחר רק מבין המודלים המסומנים (ברירת המחדל: החיבור הישיר). '
+    + 'היכולות הן טקסט חופשי שהמתכנן קורא. המחיר בדולרים למיליון טוקנים משמש להערכת העלות ולאישור אוטומטי.'));
+  const lim = el('div', 'router-limits');
+  const LIM = [
+    ['maxParallel', 'משימות במקביל', '1'], ['maxTasks', 'מספר משימות מרבי', '1'],
+    ['maxUsd', 'תקרת עלות לריצה ($)', '0.01'], ['autoUsd', 'אישור אוטומטי עד ($, ‏0 = כבוי)', '0.01'],
+  ];
+  for (const [k, label, step] of LIM) {
+    const l = el('label');
+    const i = el('input');
+    i.type = 'number'; i.min = '0'; i.step = step; i.value = t.limits[k]; i.dataset.k = k;
+    l.append(el('span', null, label), i);
+    lim.appendChild(l);
+  }
+  wrap.appendChild(lim);
+  const q = el('input', 'router-filter');
+  q.type = 'search';
+  q.placeholder = 'סינון מודלים…';
+  q.setAttribute('aria-label', 'סינון מודלים');
+  wrap.appendChild(q);
+  const scroller = el('div', 'router-scroll');
+  const table = el('table', 'router-models');
+  table.innerHTML = '<thead><tr><th>פעיל</th><th>מודל</th><th>יכולות</th><th>$ קלט</th><th>$ פלט</th></tr></thead>';
+  const tb = el('tbody');
+  for (const m of CONFIG.models) {
+    if (m.id === ROUTER_ID) continue;
+    const e = t.models[m.id];
+    const tr = el('tr');
+    tr.dataset.id = m.id;
+    tr.dataset.hay = `${m.name || ''} ${m.id} ${m.group || ''}`.toLowerCase();
+    const cell = (node) => { const td = el('td'); td.appendChild(node); tr.appendChild(td); return node; };
+    const on = cell(el('input', 'rm-on'));
+    on.type = 'checkbox';
+    on.checked = e ? e.on : defaultOn.has(m.id);
+    on.setAttribute('aria-label', 'פעיל: ' + (m.name || m.id));
+    const name = el('td', 'rm-name', m.short || m.name || m.id);
+    name.title = m.id;
+    tr.appendChild(name);
+    const tags = cell(el('input', 'rm-tags'));
+    tags.type = 'text';
+    tags.value = (e && e.tags) || '';
+    tags.placeholder = 'מהיר, זול, קוד…';
+    tags.setAttribute('aria-label', 'יכולות: ' + (m.name || m.id));
+    for (const k of ['in', 'out']) {
+      const i = cell(el('input', 'rm-' + k));
+      i.type = 'number'; i.min = '0'; i.step = '0.01';
+      i.value = e && e[k] != null ? e[k] : '';
+      i.setAttribute('aria-label', (k === 'in' ? 'מחיר קלט: ' : 'מחיר פלט: ') + (m.name || m.id));
+    }
+    tb.appendChild(tr);
+  }
+  table.appendChild(tb);
+  scroller.appendChild(table);
+  wrap.appendChild(scroller);
+  q.addEventListener('input', () => {
+    const toks = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    for (const tr of tb.rows) tr.hidden = !toks.every((x) => tr.dataset.hay.includes(x));
+  });
+  const save = el('button', 'pbtn allow', 'שמירה');
+  save.type = 'button';
+  save.onclick = async () => {
+    // מודל שלא שונה מברירת המחדל לא נכתב, כדי שהקובץ לא יתנפח במאות שורות ריקות
+    const models = { ...t.models };
+    for (const tr of tb.rows) {
+      const id = tr.dataset.id;
+      const row = {
+        on: tr.querySelector('.rm-on').checked,
+        tags: tr.querySelector('.rm-tags').value,
+        in: tr.querySelector('.rm-in').value,
+        out: tr.querySelector('.rm-out').value,
+      };
+      if (row.on === defaultOn.has(id) && !row.tags.trim() && row.in === '' && row.out === '' && !t.models[id]) continue;
+      models[id] = row;
+    }
+    const limits = {};
+    lim.querySelectorAll('input').forEach((i) => { limits[i.dataset.k] = i.value; });
+    try {
+      const r = await fetch('/api/router/table', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ models, limits }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      toast('טבלת הראוטר נשמרה');
+      closeModal();
+    } catch { toast('שמירת הטבלה נכשלה', true); }
+  };
+  const acts = el('div', 'perm-actions');
+  acts.appendChild(save);
+  wrap.appendChild(acts);
+  openModal('Router · מודלים, עלויות ותקרות', wrap);
+}
+
+function fillModelOptions(sel, withRouter) {
   const groups = new Map();
   for (const m of CONFIG.models) {
+    // Router אינו מודל שאפשר לתזמן אליו, לשבץ בדואט או לבחור כמתכנן של עצמו
+    if (m.id === ROUTER_ID && !withRouter) continue;
     const g = m.group || 'מודלים';
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(m);
@@ -6201,6 +7429,7 @@ function openModelPicker(sel) {
     inp.readOnly = true;
   } else inp.readOnly = false;
   $('modelPicker').classList.remove('hidden');
+  lockBackground('picker', true);
   if (sel && sel._mpBtn) sel._mpBtn.setAttribute('aria-expanded', 'true');
   buildModelPicker('');
   if (isTouch()) queueMicrotask(() => { if (document.activeElement === inp) inp.blur(); });
@@ -6210,6 +7439,7 @@ function closeModelPicker() {
   const sel = mpState && mpState.sel;
   const btn = sel && sel._mpBtn;
   $('modelPicker').classList.add('hidden');
+  lockBackground('picker', false);
   if (btn) {
     btn.setAttribute('aria-expanded', 'false');
     try { btn.focus(); } catch {}
@@ -6225,9 +7455,10 @@ function modelPickerItems(sel, q) {
   const items = [];
   for (const o of sel.options) {
     const group = o.parentElement && o.parentElement.tagName === 'OPTGROUP' ? o.parentElement.label : '';
-    const hay = (o.textContent + ' ' + o.value + ' ' + group).toLowerCase();
+    const kind = (modelEntry(o.value) || {}).kind || '';
+    const hay = (o.textContent + ' ' + o.value + ' ' + group + ' ' + kind).toLowerCase();
     if (toks.length && !toks.every((t) => hay.includes(t))) continue;
-    items.push({ value: o.value, label: o.textContent, group });
+    items.push({ value: o.value, label: o.textContent, group, kind });
   }
   const favOrder = favoriteModels();
   if (!favOrder.length) return items;
@@ -6236,10 +7467,16 @@ function modelPickerItems(sel, q) {
   const top = [];
   for (const id of favOrder) {
     const it = byVal.get(id);
-    if (it) top.push({ value: it.value, label: it.label, group: 'מועדפים' });
+    if (it) top.push({ value: it.value, label: it.label, group: 'מועדפים', kind: it.kind });
   }
   const rest = items.filter((it) => !it.value || !favSet.has(it.value));
   return top.concat(rest);
+}
+/** תגית «CLI» / «API»: מי מריץ את המודל — סוכן מקומי עם חשבון, או מפתח/שער. */
+function kindChip(kind) {
+  const c = el('span', 'mp-kind ' + kind, kind === 'cli' ? 'CLI' : 'API');
+  c.title = kind === 'cli' ? 'סוכן CLI מקומי (התחברות בחשבון)' : 'דרך API / שער (מפתח או שרת)';
+  return c;
 }
 function buildModelPicker(q) {
   if (!mpState) return;
@@ -6267,6 +7504,7 @@ function renderModelPicker() {
   const cols = el('div', 'mp-cols');
   let lastGroup = null;
   let favMounted = false;
+  let sect = null;   // עוטף את כותרת הקבוצה ושורותיה, כדי שקבוצה קטנה לא תיקרע בין עמודות
   st.items.forEach((it, i) => {
     const isFav = it.group === 'מועדפים';
     if (it.group !== lastGroup) {
@@ -6274,8 +7512,15 @@ function renderModelPicker() {
       if (it.group) {
         const host = isFav ? favs : cols;
         if (isFav && !favMounted) { list.appendChild(favs); favMounted = true; }
-        host.appendChild(el('div', 'pl-group' + (isFav ? ' mp-favs-label' : ''),
-          it.group.replace(/\s·\s\d+\s*$/, '') + ' · ' + hits[it.group]));
+        const gh = el('div', 'pl-group' + (isFav ? ' mp-favs-label' : ''),
+          it.group.replace(/\s·\s\d+\s*$/, '') + ' · ' + hits[it.group]);
+        if (!isFav && it.kind) gh.appendChild(kindChip(it.kind));
+        if (isFav) host.appendChild(gh);
+        else {
+          sect = el('div', 'mp-grp' + (hits[it.group] <= 12 ? ' keep' : ''));
+          sect.appendChild(gh);
+          cols.appendChild(sect);
+        }
         if (isFav) host.appendChild(el('div', 'mp-favs-row'));
       }
     }
@@ -6287,11 +7532,16 @@ function renderModelPicker() {
     const ic = el('span', 'pl-ic');
     ic.appendChild(brandMarkEl(it.value, 17));
     row.appendChild(ic);
-    row.appendChild(el('span', 'mp-name', it.label));
+    const nameEl = el('span', 'mp-name', it.label);
+    if (isFav && it.kind) nameEl.appendChild(kindChip(it.kind));   // במועדפים הקבוצות מעורבות, ולכן התגית על השורה
+    nameEl.dir = 'auto';   // כיוון לפי האות הראשונה — כדי שהקטיעה תיפול בסוף השם (ראו .mp-name[dir=auto])
+    row.appendChild(nameEl);
     // המזהה מוצג רק כשהוא מוסיף מידע: אצל רוב השערים שם המודל *הוא* המזהה,
     // ושורה שכתוב בה אותו דבר פעמיים רק מקשה על הסריקה.
     if (!isFav && it.value && !it.label.toLowerCase().includes(leafId(it.value).toLowerCase())) {
-      row.appendChild(el('span', 'pl-sub', it.value));
+      const subEl = el('span', 'pl-sub', it.value);
+      subEl.dir = 'auto';
+      row.appendChild(subEl);
     }
     if (it.value) {
       const on = isFavoriteModel(it.value);
@@ -6324,7 +7574,7 @@ function renderModelPicker() {
       const strip = favs.querySelector('.mp-favs-row');
       if (strip) strip.appendChild(row);
     } else {
-      cols.appendChild(row);
+      (sect || cols).appendChild(row);
     }
   });
   if (cols.childNodes.length) list.appendChild(cols);
@@ -6346,6 +7596,7 @@ function pickModel(i) {
     st.sel.dispatchEvent(new Event('change', { bubbles: true }));
   }
   if (st.sel._mpSync) st.sel._mpSync();
+  if (st.sel.id === 'model' && it.value === ROUTER_ID) openRouterPicker();
 }
 $('modelPickerInput').addEventListener('pointerdown', () => { $('modelPickerInput').readOnly = false; });
 $('modelPickerInput').addEventListener('input', (e) => buildModelPicker(e.target.value));
@@ -6364,6 +7615,7 @@ $('modelPickerInput').addEventListener('keydown', (e) => {
   }
 });
 $('modelPicker').addEventListener('click', (e) => { if (e.target === $('modelPicker')) closeModelPicker(); });
+$('modelPicker').addEventListener('keydown', (e) => { trapTab(e, $('modelPicker')); });
 
 /* ---------- כפתור המודל בסרגל: פותח את שלושת הבוררים מעליו ---------- */
 function isModelDockOpen() {
@@ -6525,6 +7777,8 @@ function applyConfig(cfg) {
     cursorPermissionModes: Array.isArray(cfg.cursorPermissionModes) ? cfg.cursorPermissionModes : (CONFIG.cursorPermissionModes || []),
     cursorPermissionDefault: cfg.cursorPermissionDefault || CONFIG.cursorPermissionDefault || 'force',
     cursorPrefix: cfg.cursorPrefix || CONFIG.cursorPrefix || 'cursor/',
+    codexPrefix: cfg.codexPrefix || CONFIG.codexPrefix || 'codex/',
+    agyPrefix: cfg.agyPrefix || CONFIG.agyPrefix || 'agy/',
     local: cfg.local || CONFIG.local,
     anonymous: cfg.anonymous !== undefined ? cfg.anonymous : CONFIG.anonymous,
   };
@@ -6566,8 +7820,9 @@ function populateModels() {
   const open = activeConv();
   const cur = (open && open.model) || sel.value || (store.settings && store.settings.model) || '';
   sel.innerHTML = ''; sel.appendChild(opt('', 'מודל ברירת מחדל'));
-  fillModelOptions(sel);
+  fillModelOptions(sel, true);
   keepValue(sel, cur, '');
+  syncRouterLabel();
   // מודל שכבר נבחר ויצא מהרשימה הבריאה נשאר מסומן — לא מחליפים שיחה פעילה
   // בשקט — אבל הוא לא חוזר לרשימה לבחירה מחדש.
   if (cur && sel.value !== cur) {
@@ -6578,7 +7833,9 @@ function populateModels() {
   syncModelDock();
 }
 function modelEfforts() {
-  const m = CONFIG.models.find(x => x.id === $('model').value);
+  // ב-Router המאמץ שייך למתכנן, שהוא גם המאחד
+  const id = $('model').value === ROUTER_ID ? routerModelOf(activeConv()) : $('model').value;
+  const m = CONFIG.models.find(x => x.id === id);
   if (m) return m.efforts || [];
   const s = new Set(); CONFIG.models.forEach(x => (x.efforts || []).forEach(e => s.add(e))); return [...s];
 }
@@ -6700,9 +7957,72 @@ function localExtrasPayload() {
   return Object.keys(out).length ? out : undefined;
 }
 function turnPayloadExtras() {
-  if (!isLocalModel($('model').value)) return {};
+  const c = activeConv();
+  const out = { mcp: c && Array.isArray(c.mcp) ? c.mcp : [] };
+  if ($('model').value === ROUTER_ID) out.routerModel = routerModelOf(c);
+  if (!isLocalModel($('model').value)) return out;
   const p = localExtrasPayload();
-  return p ? { local: p } : {};
+  if (p) out.local = p;
+  return out;
+}
+
+/** בורר שרתי MCP לשיחה: ברירת המחדל כבויה; רק מה שהודלק עולה (הפעלה מחדש בתור הבא). */
+function updateMcpPill() {
+  const b = $('mcpPick');
+  if (!b) return;
+  const c = activeConv();
+  const sel = c && Array.isArray(c.mcp) ? c.mcp : null;
+  b.textContent = sel && sel.length ? 'MCP · ' + sel.length : 'MCP';
+}
+async function openMcpPick() {
+  const c = activeConv();
+  if (!c) return;
+  const wrap = el('div', 'mcp-list');
+  wrap.appendChild(el('div', 'modal-note',
+    'כל השרתים כבויים כברירת מחדל. מה שתדליק כאן יעלה לשיחה הזו בלבד, ושינוי נכנס לתוקף בתור הבא (השיחה ממשיכה מאותה נקודה).'));
+  const list = el('div', 'mcp-servers');
+  list.appendChild(el('div', 'modal-empty', 'טוען…'));
+  wrap.appendChild(list);
+  openModal('שרתי MCP לשיחה', wrap);
+  let names = [];
+  try {
+    const r = await fetch('/api/mcp/names?cwd=' + encodeURIComponent($('cwd').value || ''), { cache: 'no-store' });
+    const j = await r.json().catch(() => null);
+    if (!list.isConnected) return;
+    if (!r.ok || !j || !Array.isArray(j.names)) throw new Error('bad');
+    names = j.names;
+  } catch {
+    if (!list.isConnected) return;
+    list.innerHTML = '';
+    list.appendChild(el('div', 'modal-empty', 'שגיאה בטעינת השרתים.'));
+    const retry = el('button', 'rm-btn', 'נסה שוב');
+    retry.type = 'button';
+    retry.onclick = () => openMcpPick();
+    list.appendChild(retry);
+    return;
+  }
+  if (!list.isConnected) return;
+  const cur = Array.isArray(c.mcp) ? c.mcp : null;
+  const rows = [];
+  const save = (sel) => { c.mcp = sel; if (!c.anon) markDirty(c); updateMcpPill(); };
+  const sync = () => save(rows.filter((x) => x.cb.checked).map((x) => x.name));
+  const mkRow = (label, checked, hint) => {
+    const row = el('label', 'mcp-row');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = checked;
+    row.appendChild(cb);
+    row.appendChild(el('div', 'mcp-name', label));
+    if (hint) row.appendChild(el('span', 'mcp-status off', hint));
+    cb.addEventListener('change', sync);
+    list.appendChild(row);
+    return { cb, name: label };
+  };
+  list.innerHTML = '';
+  for (const n of names) rows.push(mkRow(n, !!cur && cur.includes(n),
+    n === 'Sol' ? 'גישה לשיחות, להגדרות ולממשק Sol' : null));
+  // שרת שכבר נבחר אבל לא מוגדר בתיקייה הזו נשאר גלוי — סימון אחר לא מוחק אותו בשקט
+  for (const n of (cur || [])) if (!names.includes(n)) rows.push(mkRow(n, true, 'לא בתיקייה הזו'));
+  if (!rows.length) list.appendChild(el('div', 'modal-empty', 'אין שרתי MCP מוגדרים.'));
 }
 function readLocalDockIntoStore() {
   const loc = localSettings();
@@ -6769,7 +8089,7 @@ function renderLocalRow() {
       hint.textContent = loc.models === 1 ? 'מחובר · מודל אחד' : 'מחובר · ' + (loc.models || 0) + ' מודלים';
     } else {
       hint.classList.add('bad');
-      hint.textContent = loc.lastFail || 'לא מחובר — «בדוק עכשיו» שולח בקשה בלי לחכות לרבע שעה';
+      hint.textContent = ''; appendBidiText(hint, loc.lastFail || 'לא מחובר — «בדוק עכשיו» שולח בקשה בלי לחכות לרבע שעה');
     }
   }
 }
@@ -6835,11 +8155,13 @@ function stampConvControls(conv) {
 function applyConvControls() {
   const c = activeConv();
   syncConvCwd();
+  updateMcpPill();
   if (!c || !$('model')) return;
   const model = c.model || (store.settings && store.settings.model) || '';
   const effort = typeof c.effort === 'string' ? c.effort : ((store.settings && store.settings.effort) || '');
   const known = model === '' || [...$('model').options].some((o) => o.value === model);
   if (known) adoptModel(model, effort, { quiet: true });
+  syncRouterLabel();   // המתכנן שייך לשיחה, לא למכשיר
   const sel = $('perm');
   const perm = c.permissionMode || '';
   if (sel && perm && [...sel.options].some((o) => o.value === perm)) {
@@ -7519,7 +8841,8 @@ function renderPermCard(ref, isLive) {
   card.dataset.askId = ref.id;
   const tname = ref.tool || 'כלי';
   const head = el('div', 'perm-head');
-  head.innerHTML = `<span class="perm-ic">${toolIcon(tname)}</span><b>Claude מבקש אישור</b><span class="perm-tool">${escHtml(tname)}</span>`;
+  const who = AGENT_LABEL[(activeConv() && activeConv().sessionAgent) || activeAgent()] || 'Claude';
+  head.innerHTML = `<span class="perm-ic">${toolIcon(tname)}</span><b>${escHtml(who)} מבקש אישור</b><span class="perm-tool">${escHtml(tname)}</span>`;
   card.appendChild(head);
   if (ref.description) card.appendChild(el('div', 'perm-desc', ref.description));
   const body = el('div', 'perm-body');
@@ -7723,6 +9046,7 @@ function tokenAtCaret() {
 }
 
 async function updateAc() {
+  if (activeConv()?.anon) return closeAc();   // אנונימי: בלי פקודות ובלי קבצים
   const tk = tokenAtCaret();
   if (!tk) return closeAc();
   if (tk.mode === 'slash') {
@@ -7855,14 +9179,19 @@ function openModal(title, node) {
   $('modalTitle').textContent = title;
   const b = $('modalBody'); b.innerHTML = ''; b.appendChild(node);
   $('modal').classList.remove('hidden');
+  lockBackground('modal', true);
   document.removeEventListener('keydown', onModalKeydown, true);
   document.addEventListener('keydown', onModalKeydown, true);
-  const close = $('modalClose');
-  if (close) try { close.focus(); } catch {}
+  // שדה מסומן autofocus אם יש; אחרת הכרטיס עצמו (tabindex=-1, בלי טבעת). כפתור
+  // הסגירה הוא העצם השני בסדר ה-Tab — טבעת עליו בפתיחה נראתה כמצב תקוע.
+  const af = $('modalBody').querySelector('[autofocus]');
+  const target = af || $('modal').querySelector('.modal-card');
+  if (target) try { target.focus(); } catch {}
 }
 function closeModal() {
   document.removeEventListener('keydown', onModalKeydown, true);
   $('modal').classList.add('hidden');
+  lockBackground('modal', false);
   const back = modalReturnFocus;
   modalReturnFocus = null;
   if (back && typeof back.focus === 'function') {
@@ -7986,7 +9315,7 @@ function openLogs(preset) {
 
   bar.append(tabs, search);
   wrap.append(bar, acts, pre);
-  wrap.appendChild(el('div', 'modal-note', 'היומן נכתב ל-~/.claude/sol/sol.log ומאחד את מה שהשרת רואה עם מה שהדפדפן מדווח. הוא שורד אתחול ומסתובב ב-4MB.'));
+  wrap.appendChild(bidiEl('div', 'modal-note', 'היומן נכתב ל-~/.claude/sol/sol.log ומאחד את מה שהשרת רואה עם מה שהדפדפן מדווח. הוא שורד אתחול ומסתובב ב-4MB.'));
   openModal('יומן ריצה', wrap);
   load();
 
@@ -8107,7 +9436,7 @@ function paintSchedulesList(wrap, data) {
     const clearBtn = el('button', 'sch-clear-hist', 'נקה היסטוריה');
     clearBtn.type = 'button';
     clearBtn.onclick = async () => {
-      if (!confirm('לנקות את היסטוריית המשימות שכבר רצו?')) return;
+      if (!(await confirmDialog({ title: 'לנקות את היסטוריית המשימות שכבר רצו?', confirmLabel: 'נקה', danger: true }))) return;
       try {
         const r = await fetch('/api/schedules/clear-history', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
@@ -8258,7 +9587,8 @@ function openScheduleEdit(row, listWrap) {
   go.onclick = async () => {
     if (!date.value || !time.value) { toast('בחרו תאריך ושעה'); return; }
     const at = new Date(date.value + 'T' + time.value).getTime();
-    if (!Number.isFinite(at)) { toast('שעה לא תקינה', true); return; }
+    const badAt = schedTimeError(at);
+    if (badAt) { toast(badAt, true); return; }
     let prompt = (text.value || '').trim();
     if (!isLr && !prompt) { toast('כתוב פרומפט לתזמון'); text.focus(); return; }
     // זהה לברירת המחדל → לא דריסה (השרת שומר תווית)
@@ -8331,9 +9661,9 @@ async function openSessions() {
     }
   } catch { wrap.appendChild(el('div', 'modal-empty', 'שגיאה בטעינת הסשנים.')); }
 }
-function resumeSession(s) {
+async function resumeSession(s) {
   const existing = store.convs.find(c => c.sessionId === s.id);
-  if (!leaveAnon(existing ? existing.id : null)) return;
+  { const ok = leaveAnon(existing ? existing.id : null); if (ok !== true && !(await ok)) return; }
   if (existing) { switchConv(existing.id); closeModal(); return; }
   // תור רץ נשאר בשיחה הקודמת — switchConv כבר מודיע אם הוא ממשיך ברקע
   const c = {
@@ -8485,7 +9815,7 @@ function mcpRow(s, reload) {
   rm.type = 'button';
   rm.onclick = async () => {
     const who = MCP_AGENT_LABEL[agent];
-    if (!confirm(`להסיר את ${s.name} מ-${who}?`)) return;
+    if (!(await confirmDialog({ title: `להסיר את ${s.name} מ-${who}?`, confirmLabel: 'הסר', danger: true }))) return;
     rm.disabled = true;
     try {
       const r = await fetch('/api/mcp/remove', {
@@ -8694,7 +10024,7 @@ function renderRemote(wrap) {
     row.appendChild(info);
     const off = el('button', 'rm-btn danger', 'נתק');
     off.onclick = async () => {
-      if (!confirm(`לנתק את ${d.name || 'המכשיר'}? הוא יצטרך קישור מחדש.`)) return;
+      if (!(await confirmDialog({ title: `לנתק את ${d.name || 'המכשיר'}?`, body: 'הוא יצטרך קישור מחדש.', confirmLabel: 'נתק', danger: true }))) return;
       try { await remoteCall('unpair', { id: d.id }); renderRemote(wrap); toast('המכשיר נותק'); }
       catch (e) { toast(e.message, true); }
     };
@@ -9063,7 +10393,7 @@ function rcSessionList(wrap) {
     const kill = el('button', 'rm-btn danger', 'סגור');
     kill.onclick = async () => {
       const where = s.cwd || 'התיקייה הלא ידועה';
-      if (!confirm(`לסגור את הסשן (${RC_SOURCE[s.source] || s.source}) שרץ ב-${where}?\nעבודה שלא נשמרה בו תאבד.`)) return;
+      if (!(await confirmDialog({ title: `לסגור את הסשן (${RC_SOURCE[s.source] || s.source}) שרץ ב-${where}?`, body: 'עבודה שלא נשמרה בו תאבד.', confirmLabel: 'סגור', danger: true }))) return;
       kill.disabled = true;
       try { await rcCall('session/stop', { pid: s.pid }); await rcFetch(); toast('הסשן נסגר'); renderRc(wrap); }
       catch (e) { kill.disabled = false; toast(e.message, true); }
@@ -9177,8 +10507,6 @@ let procFast = null;
 
 const PROC_STATE = { R: 'רץ', S: 'פעיל', D: 'ממתין לדיסק', T: 'מושהה', t: 'מושהה', Z: 'סיים', X: 'סיים' };
 const PROC_KIND = { mcp: 'שרת', shell: 'פקודה', agent: 'סוכן', tool: 'כלי' };
-const PROC_HEAD = { agent: 'סוכני משנה', mcp: 'שרתים שהסשן הקים', shell: 'פקודות', tool: 'כלים' };
-const PROC_ORDER = ['agent', 'mcp', 'shell', 'tool'];
 
 function procOf(id) {
   return (procSnap.sessions || []).find((s) => s.convId === id) || null;
@@ -9193,6 +10521,7 @@ function fmtDur(ms) {
   const n = Number(ms) || 0;
   if (n < 45000) return '';
   const m = Math.floor(n / 60000);
+  if (m < 1) return 'דקה';
   if (m < 60) return m + ' דק׳';
   const h = Math.floor(m / 60);
   if (h < 48) return h + ' שע׳';
@@ -9240,8 +10569,8 @@ async function procFetch() {
     if (list && !list.querySelector('.c-rename')) renderConvList();
   }
   if (procPanel && procPanel.isConnected && !$('modal').classList.contains('hidden')) {
-    const full = JSON.stringify(procSnap.sessions);
-    if (procPanel._sig !== full) renderProcs(procPanel);
+    if (procPanel._sig !== procPanelSig()) renderProcs(procPanel);
+    else patchProcAges(procPanel);
   }
 }
 /* ---- כרטיס התהליכים בתוך השיחה ----
@@ -9256,6 +10585,7 @@ async function procSignal(convId, pid, action) {
   procBusy.add(pid);
   procDockSig = '';
   syncProcDock();
+  if (procPanel && procPanel.isConnected) renderProcs(procPanel);
   try {
     const r = await fetch('/api/procs/signal', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -9274,6 +10604,7 @@ async function procSignal(convId, pid, action) {
 }
 function dockRow(convId, c) {
   const row = el('div', 'dock-row' + (c.state === 'T' || c.state === 't' ? ' paused' : ''));
+  row.dataset.pid = String(c.pid);
   const depth = Math.min(Number(c.depth) || 0, 3);
   if (depth) row.style.marginInlineStart = (depth * 14) + 'px';
   const top = el('div', 'proc-top');
@@ -9284,7 +10615,7 @@ function dockRow(convId, c) {
   const meta = el('span', 'proc-meta');
   meta.appendChild(el('span', 'dock-state', PROC_STATE[c.state] || 'פעיל'));
   const age = fmtDur(c.ageMs);
-  if (age) meta.appendChild(el('span', null, age));
+  if (age) meta.appendChild(el('span', 'dock-age', age));
   meta.appendChild(el('span', 'proc-pid', 'pid ' + c.pid));
   top.appendChild(meta);
   row.appendChild(top);
@@ -9324,7 +10655,7 @@ function syncProcDock() {
     return;
   }
   const sig = activeId + '|' + procDockOpen + '|' + [...procBusy].join(',') + '|' +
-    kids.map((c) => [c.pid, c.state, c.label, c.cmd, fmtDur(c.ageMs)].join(':')).join('|');
+    kids.map((c) => [c.pid, c.state, c.label, c.cmd].join(':')).join('|');
   const fresh = !procDock;
   if (!procDock) { procDock = el('section', 'proc-dock'); procDock.setAttribute('aria-label', 'תהליכים שהסשן הקים'); }
   if (sig !== procDockSig) {
@@ -9344,107 +10675,83 @@ function syncProcDock() {
       if (mine.truncated) body.appendChild(el('div', 'proc-empty', 'הרשימה נחתכה — יש עוד תהליכים ממה שמוצג.'));
       procDock.appendChild(body);
     }
-  }
+  } else if (procDockOpen) patchProcAges(procDock);
   if (log.lastElementChild !== procDock) {
     log.appendChild(procDock);
     if (fresh) autoScroll();
   }
 }
 
-function procRow(c) {
-  const row = el('div', 'proc-row');
-  const depth = Math.min(Number(c.depth) || 0, 4);
-  if (depth) row.style.marginInlineStart = (depth * 14) + 'px';
-  const top = el('div', 'proc-top');
-  top.appendChild(el('span', 'proc-kind ' + (c.kind || 'tool'), PROC_KIND[c.kind] || 'כלי'));
-  const name = el('span', 'proc-name', c.label || 'תהליך');
-  name.dir = 'auto';
-  top.appendChild(name);
-  row.appendChild(top);
-  const meta = el('div', 'proc-meta');
-  meta.appendChild(el('span', null, PROC_STATE[c.state] || 'פעיל'));
-  const age = fmtDur(c.ageMs);
-  if (age) meta.appendChild(el('span', null, age));
-  if (c.via) meta.appendChild(el('span', 'proc-via', c.via));
-  meta.appendChild(el('span', 'proc-pid', 'pid ' + c.pid));
-  row.appendChild(meta);
-  if (c.cmd) row.title = c.cmd;
-  return row;
-}
-function renderProcChildren(box, children) {
-  if (!children.length) {
-    box.appendChild(el('div', 'proc-empty', 'אין כרגע תהליכי ילד. שרת, פקודה או סוכן משנה שהסשן מקים יופיעו כאן ברגע שיעלו.'));
-    return;
-  }
-  const groups = new Map();
-  for (const c of children) {
-    const k = PROC_HEAD[c.kind] ? c.kind : 'tool';
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(c);
-  }
-  for (const k of PROC_ORDER) {
-    const rows = groups.get(k);
-    if (!rows || !rows.length) continue;
-    box.appendChild(el('div', 'proc-h', PROC_HEAD[k]));
-    for (const c of rows) box.appendChild(procRow(c));
-  }
-}
 function procSessionBox(s) {
   const box = el('div', 'remote-box rc-inst');
   const head = el('div', 'remote-actions');
   const mine = s.convId === activeId;
-  head.appendChild(el('div', 'rc-state ' + (s.running ? 'on' : ''), s.running ? 'עובד עכשיו' : 'התהליך חי'));
-  if (mine) head.appendChild(el('span', 'proc-kind', 'השיחה הפתוחה'));
-  const title = el('div', 'rc-name', procTitle(s));
+  head.appendChild(el('div', 'rc-state ' + (s.running ? 'on' : ''), s.running ? 'עובד עכשיו' : 'ממתין'));
+  const title = el('div', 'rc-name', procTitle(s) + (mine ? ' (הפתוח)' : ''));
   title.dir = 'auto';
   head.appendChild(title);
-  box.appendChild(head);
-  const meta = el('div', 'remote-meta');
-  const bits = [];
-  if (s.agent === 'cursor') bits.push('Cursor');
-  if (s.model) bits.push(modelName(s.model) || s.model);
-  if (bits.length) meta.appendChild(document.createTextNode(bits.join(' · ')));
-  if (s.cwd) {
-    if (bits.length) meta.appendChild(document.createTextNode(' · '));
-    meta.appendChild(el('span', 'proc-via', s.cwd.replace(/^\/home\/[^/]+/, '~')));
-  }
-  if (meta.childNodes.length) meta.appendChild(document.createTextNode(' · '));
-  meta.appendChild(el('span', 'proc-pid', 'pid ' + s.pid));
-  box.appendChild(meta);
-  renderProcChildren(box, s.children || []);
-  if (s.truncated) box.appendChild(el('div', 'remote-meta', 'הרשימה נחתכה — יש עוד תהליכים ממה שמוצג.'));
   if (!mine && convById(s.convId)) {
-    const row = el('div', 'remote-actions');
     const go = el('button', 'rm-btn', 'עבור לשיחה');
     go.onclick = () => { closeModal(); switchConv(s.convId); };
-    row.appendChild(go);
-    box.appendChild(row);
+    head.appendChild(go);
   }
+  box.appendChild(head);
+  const kids = s.children || [];
+  if (kids.length) {
+    const list = el('div', 'dock-body');
+    for (const c of kids) list.appendChild(dockRow(s.convId, c));
+    box.appendChild(list);
+  } else {
+    box.appendChild(el('div', 'proc-empty', 'לא הקים שום דבר ברקע.'));
+  }
+  if (s.truncated) box.appendChild(el('div', 'remote-meta', 'הרשימה נחתכה — יש עוד תהליכים ממה שמוצג.'));
   return box;
 }
+// חתימה יציבה לציור מחדש: גיל התהליך מתעדכן במקום (‎patchProcAges‎),
+// כי ציור מחדש מוחק את הכפתור באמצע לחיצה.
+function procPanelSig() {
+  return [...procBusy].join(',') + '#' + (procSnap.sessions || []).map((s) => [
+    s.convId, s.running ? 1 : 0, s.truncated ? 1 : 0,
+    (s.children || []).map((c) => [c.pid, c.state, c.label].join(':')).join(','),
+  ].join('/')).join('|');
+}
+function patchProcAges(wrap) {
+  if (!wrap) return;
+  const byPid = new Map();
+  for (const s of procSnap.sessions || []) {
+    for (const c of s.children || []) byPid.set(String(c.pid), fmtDur(c.ageMs));
+  }
+  wrap.querySelectorAll('.dock-row').forEach((row) => {
+    const pid = row.dataset.pid;
+    if (!pid || !byPid.has(pid)) return;
+    const age = byPid.get(pid);
+    let ageEl = row.querySelector('.dock-age');
+    if (!age) { if (ageEl) ageEl.remove(); return; }
+    if (!ageEl) {
+      ageEl = el('span', 'dock-age', age);
+      const meta = row.querySelector('.proc-meta');
+      const pidEl = row.querySelector('.proc-pid');
+      if (meta && pidEl) meta.insertBefore(ageEl, pidEl);
+      else if (meta) meta.appendChild(ageEl);
+    } else if (ageEl.textContent !== age) ageEl.textContent = age;
+  });
+}
 function renderProcs(wrap) {
-  wrap._sig = JSON.stringify(procSnap.sessions);
+  wrap._sig = procPanelSig();
   wrap.innerHTML = '';
+  const sessions = procSnap.sessions || [];
   wrap.appendChild(el('div', 'modal-note',
-    'סשן נוסף רץ במקביל ולא עוצר את הסשן שכבר עובד. לכל סשן חי מופיעים כאן תהליכי הילד שהוא הקים — שרתים, פקודות וסוכני משנה. מעטפת ההפעלה (npm, ‏sh) מוסתרת; מה שנשאר הוא התהליך עצמו.'));
-  const bar = el('div', 'remote-actions');
-  const go = el('button', 'rm-btn primary', 'סשן נוסף');
-  go.onclick = () => { closeModal(); startNewChat(); };
-  bar.appendChild(go);
-  const n = (procSnap.sessions || []).length;
+    'כל סשן שפעיל עכשיו, ומה שהוא הקים ברקע — שרתים, פקודות וסוכני משנה. אפשר לעצור, להשהות או להרוג כל אחד. סשנים שלא פעילים לא מופיעים כאן.'));
+  if (!sessions.length) {
+    wrap.appendChild(el('div', 'proc-empty', 'שום דבר לא רץ כרגע.'));
+    return;
+  }
   const max = procSnap.max || 6;
-  bar.appendChild(el('div', 'remote-meta', n
-    ? (n === 1 ? 'סשן חי אחד' : n + ' סשנים חיים') + ' · עד ' + max + ' במקביל'
-    : 'אין סשן חי. שליחת הודעה מקימה תהליך, ו«סשן נוסף» פותח שיחה לידו.'));
-  wrap.appendChild(bar);
-  const ordered = [...(procSnap.sessions || [])].sort((a, b) => {
+  wrap.appendChild(el('div', 'remote-meta', (sessions.length === 1 ? 'סשן פעיל אחד' : sessions.length + ' סשנים פעילים') + ' · עד ' + max + ' במקביל'));
+  const ordered = [...sessions].sort((a, b) => {
     if ((a.convId === activeId) !== (b.convId === activeId)) return a.convId === activeId ? -1 : 1;
     return Number(b.running) - Number(a.running);
   });
-  if (!ordered.length) {
-    wrap.appendChild(el('div', 'proc-empty', 'כשסשן ירוץ, תהליכי הילד שלו יופיעו כאן.'));
-    return;
-  }
   for (const s of ordered) wrap.appendChild(procSessionBox(s));
 }
 function procArm(wrap) {
@@ -9462,7 +10769,7 @@ async function openProcs() {
   closeDrawer();
   const wrap = el('div', 'remote-wrap');
   procPanel = wrap;
-  openModal('תהליכי הסשן', wrap);
+  openModal('מה רץ עכשיו', wrap);
   wrap.appendChild(el('div', 'modal-empty', 'טוען…'));
   await procFetch();
   if (procPanel === wrap && wrap.isConnected) renderProcs(wrap);
@@ -9478,14 +10785,17 @@ const paletteActions = () => [
   { ic: '⚯', name: 'דואט — שני מודלים על תוצר אחד', run: () => $('newDuet').click() },
   { ic: '⟲', name: 'סשנים על הדיסק', run: () => openSessions() },
   { ic: '⧉', name: 'שרתי MCP', run: () => openMcp() },
-  { ic: '⤷', name: 'תהליכי הסשן — וסשן נוסף במקביל', run: () => openProcs() },
+  { ic: '⑂', name: 'Router — טבלת מודלים, עלויות ותקרות', run: () => openRouterTable() },
+  { ic: '⤷', name: 'מה רץ עכשיו — סשנים פעילים ותהליכי רקע', run: () => openProcs() },
   { ic: '⇋', name: 'מכשירים מקושרים', run: () => openRemote() },
   { ic: '⌁', name: 'Remote Control — שליטה מ-claude.ai ומהנייד (/rc)', run: () => openRc() },
   { ic: '◐', name: 'החלף מצב תצוגה (בהיר/כהה)', run: () => $('themeToggle').click() },
+  { ic: '▤', name: 'סרגל מכווץ: פס סמלים / הסתרה מלאה', run: () => toggleSideRail() },
   { ic: '⤢', name: 'מצב רחב', run: () => $('wideToggle').click() },
   { ic: '▤', name: 'מכסה — Claude מול Cursor', run: () => setUsageModalOpen(true) },
-  { ic: '⇄', name: `החלף את רצועת המכסה ל-${usageSourceName(usageSource() === 'claude' ? 'cursor' : 'claude')}`, run: () => $('usageSrcToggle').click() },
+  { ic: '⇄', name: `החלף את רצועת המכסה ל-${usageSourceName(nextUsageSource())}`, run: () => $('usageSrcToggle').click() },
   { ic: '⟳', name: 'בדוק מול השרת וסנכרן את המסך', run: () => manualCheck() },
+  { ic: '▥', name: 'סטטיסטיקות שימוש — טוקנים, עלות, ספקים וסשנים', run: () => { location.href = '/stats.html'; } },
   { ic: '☰', name: 'יומן ריצה — למה התור נעצר', run: () => openLogs() },
   { ic: '⌂', name: 'תיקיית העבודה של השיחה', run: () => openDirPicker($('cwd').value.trim()) },
   { ic: '⚙', name: 'הגדרות', run: () => { closeDrawer(); openSettings(); } },
@@ -9513,6 +10823,7 @@ function openPalette(focus = true) {
   if (!$('findBar').classList.contains('hidden')) closeFind();
   paletteReturnFocus = document.activeElement;
   $('palette').classList.remove('hidden');
+  lockBackground('palette', true);
   const more = $('moreBtn');
   if (more) more.setAttribute('aria-expanded', 'true');
   const inp = $('paletteInput');
@@ -9525,6 +10836,7 @@ function openPalette(focus = true) {
 }
 function closePalette() {
   $('palette').classList.add('hidden');
+  lockBackground('palette', false);
   pal = null;
   const more = $('moreBtn');
   if (more) more.setAttribute('aria-expanded', 'false');
@@ -9569,6 +10881,8 @@ $('paletteInput').addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
 });
 $('palette').addEventListener('click', (e) => { if (e.target === $('palette')) closePalette(); });
+// Tab בתוך הלוח נשאר בו (aria-modal לא נאכף בכל קורא מסך; ‎inert‎ על האפליקציה משלים)
+document.addEventListener('keydown', (e) => { if (e.key === 'Tab' && !$('palette').classList.contains('hidden')) { e.preventDefault(); $('paletteInput').focus(); } });
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
     e.preventDefault();
@@ -9888,6 +11202,7 @@ function convToMarkdown(c) {
       for (const b of (m.blocks || [])) {
         if (b.type === 'text') lines.push(b.text || '', '');
         else if (b.type === 'image' && b.id) lines.push(`![${b.name || 'תמונה'}](/api/media/${b.id})`, '');
+        else if (b.type === 'file') lines.push(b.id ? `📎 [${b.name || 'קובץ'}](/api/outfile/${b.id}?dl=1)` : `📎 ${b.name || 'קובץ'} — ${b.error || 'לא נמסר'}`, '');
         else if (b.type === 'thinking') lines.push('<details><summary>חשיבה</summary>', '', (b.text && b.text.trim()) ? b.text : `_המודל הזה לא חושף את תוכן החשיבה${b.tokens ? ` · ~${Number(b.tokens).toLocaleString('he-IL')} טוקנים` : ''}_`, '', '</details>', '');
         else if (b.type === 'tool') {
           lines.push(`**כלי: ${b.name}**`, '', '```json', prettyInput(b.input || {}), '```', '');
@@ -9896,6 +11211,10 @@ function convToMarkdown(c) {
         } else if (b.type === 'ask') {
           lines.push(`**${b.tool === 'AskUserQuestion' ? 'שאלה' : 'בקשת אישור'}**`, '');
           for (const [q, a] of Object.entries(b.answers || {})) lines.push(`- ${q} → **${a}**`);
+          lines.push('');
+        } else if (b.type === 'router') {
+          lines.push(`**Router** · ${(b.tasks || []).length} משימות · ${fmtCost(b.cost && b.cost.usd)}`, '');
+          for (const t of (b.tasks || [])) lines.push(`- ${t.title} (\`${t.model}\`): ${t.status}`);
           lines.push('');
         } else if (b.type === 'halt') {
           lines.push(`> ${b.soft ? '⏸' : '⚠'} **${b.title || 'התור נעצר'}** (\`${b.reason || 'error'}\`)`, '');
@@ -10027,7 +11346,7 @@ const SHORTCUTS = [
   ['/ בתחילת שורה', 'תפריט פקודות'],
   ['@', 'אזכור קובץ מתיקיית העבודה'],
   ['Esc', 'סגירת חלונית / תפריט'],
-  ['לחיצה ארוכה על שם שיחה', 'שינוי שם (בטלפון) · גם לחיצה על הכותרת'],
+  ['לחיצה כפולה על שם', 'שינוי שם בסרגל השיחות · בטלפון: הקשה כפולה'],
   ['?', 'המסך הזה'],
 ];
 function openShortcuts() {
@@ -10083,6 +11402,7 @@ document.addEventListener('keydown', (e) => {
       // חיפוש בכל השיחות — במגירה צריך לפתוח את הסרגל, לא רק side-collapsed של דסקטופ
       if (drawerMode()) document.querySelector('.app').classList.add('side-open');
       else document.querySelector('.app').classList.remove('side-collapsed');
+      syncSideA11y();   // אחרת הסרגל עוד inert ו-focus() על החיפוש נבלע
       $('convSearch').focus(); $('convSearch').select();
     } else {
       if (!$('palette').classList.contains('hidden')) closePalette();
@@ -10096,6 +11416,7 @@ document.addEventListener('keydown', (e) => {
   if (mod && e.shiftKey && (e.key === 'm' || e.key === 'M')) { e.preventDefault(); dictToggle(); return; }
   if (e.key === '?' && !typing && !mod) { e.preventDefault(); openShortcuts(); return; }
   if (e.key === 'Escape' && lightboxOpen()) { e.preventDefault(); closeLightbox(); return; }
+  if (e.key === 'Escape' && fileViewerOpen()) { e.preventDefault(); closeFileViewer(); return; }
   if (e.key === 'Escape' && dictOn) { e.preventDefault(); dictStop(); return; }
   // סדר לפי שכבה ויזואלית (גבוה → נמוך)
   if (e.key === 'Escape' && !$('palette').classList.contains('hidden')) { e.preventDefault(); closePalette(); return; }
@@ -11031,4 +12352,17 @@ function renderDuet(conv, log) {
     return;
   }
   renderDuetSetup(conv, log);
+}
+
+/* ---------- שלושה פסים → שורות דחוסות ----------
+   כשיותר מפס אחד גלוי (אנונימי / מכסה / «ממתין לתשובה») ‎body.bars-stacked‎
+   מכווץ כל אחד לשורה אחת — ראו ‎.bars-stacked‎ ב-style.css. */
+function syncBannerStack() {
+  const n = ['anonBar', 'limitBar', 'askBar'].filter((id) => { const b = $(id); return b && !b.classList.contains('hidden'); }).length;
+  document.body.classList.toggle('bars-stacked', n > 1);
+}
+{
+  const mo = new MutationObserver(syncBannerStack);
+  for (const id of ['anonBar', 'limitBar', 'askBar']) { const b = $(id); if (b) mo.observe(b, { attributes: true, attributeFilter: ['class'] }); }
+  syncBannerStack();
 }

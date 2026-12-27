@@ -44,6 +44,8 @@ try {
 
   t.section('פתיחה');
   {
+    // גוף השיחה נטען אסינכרונית אחרי storeReady — מחכים לו במקום למדוד מיד (תחרות תחת עומס)
+    await page.waitFor(`/מהשיחה הראשונה/.test(document.getElementById('log').textContent)`).catch(() => {});
     const opened = await page.eval(`(() => ({ activeId, title: document.getElementById('log').textContent }))()`);
     t.eq('בלי זיכרון מקומי נפתחת השיחה מההגדרות', opened.activeId, 'conv-a');
     t.ok('התמליל של א', /מהשיחה הראשונה/.test(opened.title), opened.title);

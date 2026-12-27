@@ -118,6 +118,7 @@ try {
 
   t.section('מחשב — הבוררים פרוסים בשורה, בלי כפתור תפריט');
   {
+    await page.waitFor('document.getElementById("model").previousElementSibling?.classList.contains("mp-btn")');
     await page.send('Emulation.setDeviceMetricsOverride', {
       width: 1280, height: 800, deviceScaleFactor: 1, mobile: false,
     });

@@ -141,6 +141,22 @@ try {
     const bad = (await page.eval(AUDIT)).filter((b) => !KNOWN.has(b.sel));
     t.eq('אין טקסט מתחת לסף WCAG AA',
       bad.map((b) => `${b.sel} ${b.ratio}<${b.need} (${b.px}px) «${b.text}»`), []);
+
+    /* משטחים שמופיעים רק במצבים מסוימים — פסי אנונימי/מכסה/ממתין לתשובה, חיווי
+       ההתרעות, תגית הנוכחות, הדיאלוג ושורת הקיצורים. הם נוספו/שונו בסבב הביקורת
+       (טוקנים במקום צבעים קשיחים; ‎#fff‎ על ענבר נתן 3.83:1) ולכן נבדקים כאן. */
+    await page.eval(`(() => {
+      for (const id of ['anonBar', 'limitBar', 'askBar', 'notifyChip', 'presence']) document.getElementById(id).classList.remove('hidden');
+      document.getElementById('presence').dataset.mode = 'view'; setPresence(document.getElementById('presence'), 'view', 'קח שליטה', 2);
+      const d = document.getElementById('dialog'); d.classList.remove('hidden');
+      document.getElementById('dialogTitle').textContent = 'כותרת'; document.getElementById('dialogBody').textContent = 'גוף';
+      document.getElementById('dialogOk').className = 'dialog-btn danger';
+      const tp = document.createElement('p'); tp.className = 'hero-tips'; tp.id = 'tipsProbe';
+      tp.innerHTML = '<span><kbd>/</kbd> פקודות</span>'; document.getElementById('log').appendChild(tp);
+    })()`);
+    const bad2 = (await page.eval(AUDIT)).filter((b) => !KNOWN.has(b.sel));
+    t.eq('אין טקסט מתחת לסף במשטחים המותנים',
+      bad2.map((b) => `${b.sel} ${b.ratio}<${b.need} (${b.px}px) «${b.text}»`), []);
   }
 
   /* השורש של אחד מהם: הקוד יושב על ‎--code-bg‎ ולא על ‎#fff‎ שערכות ‎github‎

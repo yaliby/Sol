@@ -100,7 +100,9 @@ t.section('התקנה ופינוי גרסאות');
   t.eq('מטמון קליפה אחד', names.length, 1);
   t.ok('בשם עם גרסה', /shell-v\d+/.test(names[0]), names[0]);
   const c = await sw.caches.open(names[0]);
-  t.eq('כל קבצי הקליפה', (await c.keys()).length, 5);
+  t.eq('כל קבצי הקליפה', (await c.keys()).map((req) => new URL(req.url).pathname), [
+    '/', '/index.html', '/app.js', '/sol-mcp-browser.js', '/style.css', '/icon.svg',
+  ]);
 
   // גרסה ישנה + תיבת השיתוף
   sw.caches.store.set('sol-shell-v1', new Map());

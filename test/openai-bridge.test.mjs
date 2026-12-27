@@ -8,6 +8,7 @@
  */
 import { createRequire } from 'node:module';
 import http from 'node:http';
+import { once } from 'node:events';
 import { runner } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
@@ -498,6 +499,54 @@ function sendJson(res, code, obj) {
   res.end(body);
 }
 const completion = (text) => ({ id: 'cmpl', choices: [{ finish_reason: 'stop', message: { content: text } }] });
+
+t.section('Gemini מחזיר חתימות של כלים דרך הגשר');
+{
+  const calls = [
+    { id: 'first', function: { name: 'chats', arguments: '{}' }, extra_content: { google: { thought_signature: 'opaque' } } },
+    { id: 'second', function: { name: 'browsers', arguments: '{}' } },
+  ];
+  const received = [];
+  const upstream = http.createServer(async (req, res) => {
+    const body = await readReq(req);
+    if (body.messages.some((message) => message.role === 'tool')) {
+      received.push(body.messages.find((message) => message.role === 'assistant').tool_calls);
+      return sendJson(res, 200, completion('done'));
+    }
+    if (!body.stream) return sendJson(res, 200, { choices: [{ finish_reason: 'stop', message: { tool_calls: calls } }] });
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const tc of calls) res.write('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [tc] } }] }) + '\n\n');
+    res.end('data: ' + JSON.stringify({ choices: [{ finish_reason: 'stop', delta: {} }] }) + '\n\ndata: [DONE]\n\n');
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const provider = createProvider({ id: 'gemini-test', label: 'Gemini test', baseUrl: `http://127.0.0.1:${upstream.address().port}/v1`, apiKey: 'test', prefix: 'gemini/' });
+  const bridge = await provider.startBridge();
+  const request = (model, messages, stream = false) => fetch(bridge.url + '/v1/messages', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': bridge.token },
+    body: JSON.stringify({ model, messages, stream }),
+  });
+  const prompt = { role: 'user', content: 'Inspect Sol' };
+  try {
+    const stream = await (await request('gemini/streamed', [prompt], true)).text();
+    const events = stream.split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
+    const streamed = events.map((event) => event.content_block).filter((block) => block?.type === 'tool_use');
+    t.eq('קריאות בלי אינדקס נשמרות בנפרד', streamed.map((block) => block.id), ['first', 'second']);
+    t.eq('הזרם נסגר לקריאת כלי גם כשהספק שולח stop', events.find((event) => event.type === 'message_delta')?.delta.stop_reason, 'tool_use');
+    const single = await (await request('gemini/single', [prompt])).json();
+    t.eq('התשובה היחידה מסמנת קריאת כלי', single.stop_reason, 'tool_use');
+    for (const [model, content] of [['gemini/streamed', streamed], ['gemini/single', single.content], ['gemini/other', streamed]]) {
+      const results = content.map((block) => ({ type: 'tool_result', tool_use_id: block.id, content: 'ok' }));
+      const r = await request(model, [prompt, { role: 'assistant', content }, { role: 'user', content: results }]);
+      await r.text();
+    }
+    t.eq('חתימה משויכת לקריאה ולמודל המקור', received.map((list) => list.map((call) => call.extra_content?.google?.thought_signature ?? null)),
+      [['opaque', null], ['opaque', null], [null, null]]);
+  } finally {
+    bridge.server.close();
+    upstream.close();
+  }
+}
 
 /**
  * שרת OpenAI מזויף: רשימה מעורבת, ותשובת צ׳אט לפי מזהה.
